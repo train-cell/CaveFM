@@ -49,12 +49,15 @@ object WavCodec {
             val chunkId = String(bytes, chunkStart, 4, Charsets.US_ASCII)
             buffer.position(chunkStart + 4)
             val chunkSize = buffer.int
+            require(chunkSize in 0..buffer.remaining()) { "Invalid WAV chunk size" }
             when (chunkId) {
                 "fmt " -> {
                     buffer.position(chunkStart + 8)
-                    buffer.short // audio format (PCM)
+                    require(chunkSize >= 16 && buffer.short.toInt() == 1) { "Expected PCM" }
                     channels = buffer.short.toInt()
                     sampleRate = buffer.int
+                    require(sampleRate in 8000..192000 && channels in 1..2)
+                    require(buffer.getShort(chunkStart + 22).toInt() == 16) { "Expected PCM16" }
                 }
                 "data" -> {
                     dataOffset = chunkStart + 8
@@ -63,6 +66,7 @@ object WavCodec {
             }
             buffer.position(chunkStart + 8 + chunkSize + (chunkSize % 2))
         }
+        require(sampleRate > 0 && dataSize > 0 && dataSize % (channels * 2) == 0)
         require(dataOffset in 0 until bytes.size) { "No data chunk" }
         val sampleCount = dataSize / 2
         val samples = ShortArray(sampleCount)
