@@ -42,7 +42,54 @@ class ScriptGenerator(
     private val tagPattern = Regex("\\[[^\\]]*\\]")
     private val allowedTags = setOf("[sighs]", "[chuckles]", "[laughs]", "[whispers]", "[short pause]")
 
+    suspend fun generatePreferred(
+        request: ScriptRequest,
+        localRegistryProvider: (() -> AiProviderRegistry?)?,
+    ): GeneratedScript {
+        val lan = request.settings.localLanAi
+        val registry = if (lan.enabled) localRegistryProvider?.invoke() else null
+        return if (lan.enabled) {
+            val pb = PromptBuilder()
+            val sys = pb.systemInstruction(request.settings, request.persona, request.context.segment, request.twoSpeaker)
+            val usr = pb.userContext(request.context, request.settings.formatClock.maxScriptWords)
+            val lanRes =
+                runCatching { requireNotNull(registry).completeLlm(LlmPrompt(sys, usr, lan.llmModel)) }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()
+            if (lanRes != null) {
+                val clean = sanitize(lanRes.text, request.twoSpeaker)
+                com.cavefm.brain.GeneratedScript(
+                    text = clean,
+                    avoidSummary =
+                        pb.avoidSummary(
+                            clean,
+                            request.context.timeLabel,
+                            request.context.segment.name
+                                .lowercase(),
+                        ),
+                    llmModel = lanRes.model,
+                    llmKeyId = lanRes.providerId,
+                    llmMs = lanRes.latencyMs,
+                    repairs = 0,
+                    effectiveTwoSpeaker = request.twoSpeaker && "CALLER:" in clean.uppercase(),
+                )
+            } else if (!lan.permitsCloud) {
+                throw com.cavefm.brain.ProviderException(
+                    com.cavefm.brain.ProviderError
+                        .Offline("Local-only LAN LLM failed"),
+                )
+            } else {
+                generate(ScriptRequest(request.persona, request.settings, request.context, request.twoSpeaker))
+            }
+        } else {
+            generate(
+                ScriptRequest(request.persona, request.settings, request.context, request.twoSpeaker),
+            )
+        }
+    }
+
     suspend fun generate(request: ScriptRequest): GeneratedScript {
+        check(request.settings.localLanAi.permitsCloud)
         val system = prompts.systemInstruction(request.settings, request.persona, request.context.segment, request.twoSpeaker)
         val user = prompts.userContext(request.context, maxWordsFor(request))
         var repairs = 0
@@ -58,7 +105,7 @@ class ScriptGenerator(
             try {
                 val raw = llm.generate(selection.key.apiKey, selection.model, system, user)
                 val llmMs = clock.epochMillis() - started
-                router.recordSuccess(selection.key.keyId, selection.model)
+                router.recordSuccess(selection.key.keyId, selection.model, llmMs)
                 var text = sanitize(raw, request.twoSpeaker)
                 text = trimOverLength(text, maxWordsFor(request))
                 if (text.isBlank()) {
