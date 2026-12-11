@@ -16,7 +16,7 @@ interface BroadcastLogDao {
     @Query("SELECT * FROM broadcast_log ORDER BY createdAtEpochMs DESC LIMIT :limit")
     fun recent(limit: Int): Flow<List<BroadcastLogEntity>>
 
-    @Query("DELETE FROM broadcast_log WHERE createdAtEpochMs < :cutoffEpochMs")
+    @Query("DELETE FROM broadcast_log WHERE createdAtEpochMs < :cutoffEpochMs AND savedPath IS NULL")
     suspend fun pruneOlderThan(cutoffEpochMs: Long): Int
 
     @Query("SELECT COUNT(*) FROM broadcast_log")
@@ -61,7 +61,7 @@ interface ShoutoutDao {
     @Insert
     suspend fun insert(shoutout: ShoutoutEntity): Long
 
-    @Query("SELECT * FROM shoutout_queue WHERE consumed = 0 ORDER BY createdAtEpochMs")
+    @Query("SELECT * FROM shoutout_queue WHERE consumed = 0 ORDER BY priority DESC, createdAtEpochMs, id")
     fun observePending(): Flow<List<ShoutoutEntity>>
 
     @Query("UPDATE shoutout_queue SET consumed = 1 WHERE id = :id")
