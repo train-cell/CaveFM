@@ -116,8 +116,6 @@ class GeminiKeyVerifier(
 
         private val FAST_LLM_FIRST =
             listOf(
-                "gemini-2.5-flash",
-                "gemini-2.5-flash-lite",
                 "gemini-3.5-flash-lite",
                 "gemini-3.1-flash-lite",
                 "gemma-4-31b-it",
