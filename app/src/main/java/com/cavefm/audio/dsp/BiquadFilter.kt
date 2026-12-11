@@ -27,10 +27,11 @@ class BiquadFilter(
         return y
     }
 
-    fun processBuffer(samples: FloatArray): FloatArray {
-        val out = FloatArray(samples.size)
-        for (i in samples.indices) out[i] = process(samples[i].toDouble()).toFloat()
-        return out
+    fun processBuffer(samples: FloatArray) = processInPlace(samples.copyOf())
+
+    fun processInPlace(samples: FloatArray): FloatArray {
+        for (i in samples.indices) samples[i] = process(samples[i].toDouble()).toFloat()
+        return samples
     }
 
     fun reset() {

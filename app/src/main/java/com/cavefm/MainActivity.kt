@@ -9,11 +9,17 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalResources
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.cavefm.di.AppContainer
 import com.cavefm.service.CaveFmService
 import com.cavefm.ui.navigation.CaveFmNavHost
@@ -37,19 +43,41 @@ class MainActivity : ComponentActivity() {
         setContent {
             CaveFmTheme {
                 val vm =
-                    remember {
-                        StationViewModel(
-                            director = container.director,
-                            settingsRepo = container.settingsRepo,
-                            shoutouts = container.shoutoutSource,
-                            clock = container.clock,
-                            scope = container.appScope,
-                            stationControl = { running ->
-                                if (running) CaveFmService.start(this) else CaveFmService.stop(this)
+                    viewModel<StationViewModel>(
+                        factory =
+                            viewModelFactory {
+                                initializer {
+                                    val graph =
+                                        (this[androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as CaveFmApp)
+                                            .container
+                                    val app = this[androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]!!
+                                    StationViewModel(
+                                        director = graph.director,
+                                        settingsRepo = graph.settingsRepo,
+                                        shoutouts = graph.shoutoutSource,
+                                        clock = graph.clock,
+                                        dispatch = { cmd, value -> CaveFmService.dispatch(app, cmd, value) },
+                                    )
+                                }
                             },
-                        )
+                    )
+                val settings by container.settingsRepo.settings.collectAsStateWithLifecycle()
+                val language = settings.appLanguage
+                val localized =
+                    androidx.compose.runtime.remember(language, androidx.compose.ui.platform.LocalConfiguration.current) {
+                        if (language !in
+                            setOf("el", "en")
+                        ) {
+                            resources
+                        } else {
+                            createConfigurationContext(
+                                android.content.res.Configuration(resources.configuration).apply {
+                                    setLocale(java.util.Locale.forLanguageTag(language))
+                                },
+                            ).resources
+                        }
                     }
-                CaveFmNavHost(container = container, vm = vm)
+                CompositionLocalProvider(LocalResources provides localized) { CaveFmNavHost(container = container, vm = vm) }
             }
         }
     }
