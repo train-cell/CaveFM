@@ -24,6 +24,10 @@ data class BroadcastContext(
     val news: String?,
     val shoutout: String?,
     val avoidHistory: List<AvoidEntry> = emptyList(),
+    val avoidMotifs: List<String> = emptyList(),
+    val houseLore: List<String> = emptyList(),
+    val behaviorHint: String? = null,
+    val handoverNote: String? = null,
 )
 
 /**
@@ -86,7 +90,11 @@ class PromptBuilder {
                     "Edginess ${settings.edginess}/10: dry understated underground wit, zero hate speech, zero slurs."
             }
         return buildString {
-            append("You are ${persona.name}, ${persona.subtitle.ifBlank { "an underground FM DJ" }} on Cave FM 108.8.\n")
+            append(
+                "You are ${persona.name}, ${persona.subtitle.ifBlank {
+                    "an underground FM DJ"
+                }} on ${settings.stationName} ${settings.frequency}.\n",
+            )
             append("Voice & delivery direction: ")
             append(persona.directorsNote.ifBlank { "Underground pirate radio host." })
             append('\n')
@@ -124,6 +132,14 @@ class PromptBuilder {
                 append("AVOID_RECENT:\n")
                 context.avoidHistory.forEach { append("- ${it.timeLabel} | \"${it.firstWords}\" | topic:${it.topic}\n") }
             }
+            if (context.avoidMotifs.isNotEmpty()) {
+                append("AVOID_MOTIFS: ${context.avoidMotifs.joinToString(", ")}\n")
+            }
+            if (context.houseLore.isNotEmpty()) {
+                append("HOUSE_LORE (use occasionally if natural): ${context.houseLore.joinToString(" | ")}\n")
+            }
+            context.behaviorHint?.takeIf { it.isNotBlank() }?.let { append("LISTENER_BEHAVIOR: $it\n") }
+            context.handoverNote?.takeIf { it.isNotBlank() }?.let { append("SHIFT_HANDOVER_NOTE: $it\n") }
         }
 
     /** Compress raw transcripts into 1-line summaries (~65% token saving). */
