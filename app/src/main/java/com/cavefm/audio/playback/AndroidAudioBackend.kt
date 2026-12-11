@@ -10,6 +10,7 @@ import android.media.AudioTrack
 class AndroidFocusController(
     private val audioManager: AudioManager,
 ) : FocusController {
+    var onLoss: () -> Unit = {}
     private var request: AudioFocusRequest? = null
 
     override fun requestDuckFocus(): Boolean {
@@ -23,6 +24,7 @@ class AndroidFocusController(
             AudioFocusRequest
                 .Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
                 .setAudioAttributes(attrs)
+                .setOnAudioFocusChangeListener { change -> if (change < 0) onLoss() }
                 .setWillPauseWhenDucked(false)
                 .build()
         request = req
@@ -80,19 +82,30 @@ class AndroidPcmSink(
 
     @Volatile
     private var drained = false
+    override val underruns get() = track.underrunCount
 
     override fun write(samples: ShortArray) {
+        check(!aborted)
         if (track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()
-        track.write(samples, 0, samples.size)
+        var offset = 0
+        while (offset < samples.size) {
+            check(!aborted)
+            val count = track.write(samples, offset, samples.size - offset)
+            check(count > 0) { "AudioTrack write failed" }
+            offset += count
+        }
     }
 
+    @Volatile private var aborted = false
+
     override fun drain() {
-        runCatching {
+        check(!aborted)
+        run {
             if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
                 val channels = if (stereo) 2 else 1
                 // Write 450 ms of trailing silence so BT A2DP codecs flush the final syllable.
                 val tail = ShortArray((sampleRate * channels * 450) / 1000)
-                track.write(tail, 0, tail.size)
+                write(tail)
                 // MODE_STREAM stop() plays out remaining written frames (unlike pause+flush!).
                 track.stop()
                 drained = true
@@ -101,6 +114,7 @@ class AndroidPcmSink(
     }
 
     override fun stop() {
+        aborted = true
         runCatching {
             if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
                 track.pause()

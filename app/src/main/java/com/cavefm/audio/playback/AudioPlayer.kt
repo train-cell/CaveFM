@@ -7,6 +7,7 @@ data class PlaybackResult(
     val peak: Float,
     val success: Boolean,
     val errorMessage: String? = null,
+    val underruns: Int? = null,
 )
 
 /** Seam so the On-Air UI and tests can observe the live voice meter. */

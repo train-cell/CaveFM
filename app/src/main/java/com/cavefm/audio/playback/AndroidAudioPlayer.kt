@@ -22,6 +22,8 @@ interface FocusController {
 
 /** PCM sink seam: production wraps AudioTrack, tests use a fake. */
 interface PcmSink {
+    val underruns: Int? get() = null
+
     fun write(samples: ShortArray)
 
     /** Graceful end-of-stream drain (no flush!) so BT A2DP plays the final syllable. */
@@ -75,7 +77,25 @@ class AndroidAudioPlayer(
 
     private val activeSink = AtomicReference<PcmSink?>(null)
 
+    private val gate = kotlinx.coroutines.sync.Mutex()
+
+    @Volatile private var outputBlocked = false
+    private val interrupt =
+        java.util.concurrent.atomic
+            .AtomicLong()
+    private var session = 0L
+
+    fun blockOutput(block: Boolean) {
+        outputBlocked = block
+        if (block) stopActive()
+    }
+
+    init {
+        if (focus is AndroidFocusController) focus.onLoss = ::stopActive
+    }
+
     override fun stopActive() {
+        interrupt.incrementAndGet()
         activeSink.getAndSet(null)?.let { runCatching { it.stop() } }
     }
 
@@ -84,13 +104,20 @@ class AndroidAudioPlayer(
         sampleRate: Int,
         requiresPause: Boolean,
     ): PlaybackResult {
-        if (pcm.isEmpty()) return PlaybackResult(0f, 0f, true)
-        val shorts = toShorts(pcm)
-        return when (duckModeProvider()) {
-            AudioDuckMode.NATIVE_AUDIO_FOCUS_DUCK -> playWithDuck(shorts, sampleRate)
-            AudioDuckMode.CONCURRENT_DIRECT ->
-                if (requiresPause) playPauseResume(shorts, sampleRate) else playDirect(shorts, sampleRate)
-            AudioDuckMode.PAUSE_RESUME_WITH_BED -> playPauseResume(shorts, sampleRate)
+        if (pcm.isEmpty() || sampleRate <= 0) return PlaybackResult(0f, 0f, false, "Empty audio")
+        if (!gate.tryLock()) return PlaybackResult(0f, 0f, false, "Output busy")
+        try {
+            session = interrupt.get()
+            if (outputBlocked) return PlaybackResult(0f, 0f, false, "Output lost")
+            val shorts = toShorts(pcm)
+            return when (duckModeProvider()) {
+                AudioDuckMode.NATIVE_AUDIO_FOCUS_DUCK -> playWithDuck(shorts, sampleRate)
+                AudioDuckMode.CONCURRENT_DIRECT ->
+                    if (requiresPause) playPauseResume(shorts, sampleRate) else playDirect(shorts, sampleRate)
+                AudioDuckMode.PAUSE_RESUME_WITH_BED -> playPauseResume(shorts, sampleRate)
+            }
+        } finally {
+            gate.unlock()
         }
     }
 
@@ -102,14 +129,17 @@ class AndroidAudioPlayer(
         var sink: PcmSink? = null
         var peak = 0f
         try {
-            if (focused) sleeper(duckSettleMs)
+            check(focused) { "Audio focus denied" }
+            sleeper(duckSettleMs)
             currentCoroutineContext().ensureActive()
             sink = sinkFactory.create(sampleRate, stereo = false)
             activeSink.set(sink)
             peak = streamChunks(sink, shorts, sampleRate)
+            check(!outputBlocked && session == interrupt.get() && activeSink.get() === sink)
             sink.drain()
             if (drainTailMs > 0) sleeper(drainTailMs)
-            return PlaybackResult(shorts.size / sampleRate.toFloat(), peak, true)
+            check(!outputBlocked && session == interrupt.get() && activeSink.get() === sink)
+            return PlaybackResult(shorts.size / sampleRate.toFloat(), peak, true, underruns = sink.underruns)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -130,9 +160,11 @@ class AndroidAudioPlayer(
         activeSink.set(sink)
         return try {
             val peak = streamChunks(sink, shorts, sampleRate)
+            check(!outputBlocked && session == interrupt.get() && activeSink.get() === sink)
             sink.drain()
             if (drainTailMs > 0) sleeper(drainTailMs)
-            PlaybackResult(shorts.size / sampleRate.toFloat(), peak, true)
+            check(!outputBlocked && session == interrupt.get() && activeSink.get() === sink)
+            PlaybackResult(shorts.size / sampleRate.toFloat(), peak, true, underruns = sink.underruns)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -155,9 +187,11 @@ class AndroidAudioPlayer(
             sink = sinkFactory.create(sampleRate, stereo = false)
             activeSink.set(sink)
             val peak = streamChunks(sink, shorts, sampleRate)
+            check(!outputBlocked && session == interrupt.get() && activeSink.get() === sink)
             sink.drain()
             if (drainTailMs > 0) sleeper(drainTailMs)
-            PlaybackResult(shorts.size / sampleRate.toFloat(), peak, true)
+            check(!outputBlocked && session == interrupt.get() && activeSink.get() === sink)
+            PlaybackResult(shorts.size / sampleRate.toFloat(), peak, true, underruns = sink.underruns)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -166,7 +200,7 @@ class AndroidAudioPlayer(
             activeSink.compareAndSet(sink, null)
             sink?.release()
             _rmsLevel.tryEmit(0f)
-            music?.let { runCatching { it.resume() } }
+            if (!outputBlocked) music?.let { runCatching { it.resume() } }
         }
     }
 
@@ -189,6 +223,7 @@ class AndroidAudioPlayer(
                 sum += norm.toDouble() * norm
             }
             _rmsLevel.tryEmit(sqrt(sum / slice.size).toFloat().coerceIn(0f, 1f))
+            check(!outputBlocked && session == interrupt.get() && activeSink.get() === sink)
             sink.write(slice)
             i = end
         }
@@ -202,11 +237,18 @@ class AndroidAudioPlayer(
             context: Context,
             duckModeProvider: () -> AudioDuckMode,
             music: MusicControl? = null,
+            night: () -> Boolean = { false },
         ): AndroidAudioPlayer {
             val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             return AndroidAudioPlayer(
                 focus = AndroidFocusController(am),
-                sinkFactory = AndroidPcmSinkFactory(),
+                sinkFactory =
+                    object : PcmSinkFactory {
+                        override fun create(
+                            sampleRate: Int,
+                            stereo: Boolean,
+                        ): PcmSink = StereoOutput(AndroidPcmSinkFactory().create(48000, true), sampleRate, night())
+                    },
                 music = music,
                 duckModeProvider = duckModeProvider,
             )
