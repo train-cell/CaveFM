@@ -1,0 +1,19 @@
+# Changelog
+
+All notable changes to **CaveFM** are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased] — v2.0 Home-Lab & Studio Console
+
+### Added
+- **Studio Console Aesthetic & 3-Tab System Cockpit (`UI-01`–`UI-14`, `A01`–`A12`):** New studio stage layout (with toggleable Classic View), 3 swipeable AMOLED Kiosk skins (Studio Monitor, Retro Analog FM Dial, Pure Vinyl) + night auto-dim (`00:00–07:00`), 4 tactile pads + Shoutout bottom sheet, 24h Shift Map, Next-Hour Rehearsal Simulator, A/B dry-PCM audition cache, Draft Persona next-cycle gate, 4-step Live Pipeline Stepper, Guided 3-Step First-Run Onboarding Wizard, and full EL/EN localization.
+- **Pluggable AI & Music Sources (`BE-07`, `BE-08`, `FEA-01`, `FEA-06`, `FEA-07`, `UPG-02`):** Unified `LlmProvider`/`TtsProvider` registry, opt-in OpenAI-compatible LAN bridge (`/v1/chat/completions`, `/v1/audio/speech`), 60-second zero-network Instant Demo Mode, Local SAF MP3/FLAC/OGG folder source, opt-in `NotificationListenerService` + `MediaController.Callback` track sensing, ICY stream parser, and `MetadataPrivacyGate`.
+- **Audio DSP v2 & Character Intelligence (`UPG-01`–`UPG-12`, `A13`–`A18`, `FEA-04`, `FEA-13`, `FEA-14`):** Zero-allocation in-place DSP, 5.5–8 kHz dynamic de-esser, 48 kHz stereo mastering with 12 ms Haas night ambience, 3 procedural musical talkover beds, per-DJ audio shift signatures, split-channel `CALLER_BIT` telephone FX, outro talkover (`<=10s`), 3-tier DJ Memory + TTS Pronunciation Dictionary + 30-min voice-seconds budget + 3-episode recurring caller arcs, 2-DJ shift handover banter, hourly 45s 2-DJ debate, Open-Meteo auto-geocoding, and 6 XXE-safe curated RSS/Atom packs.
+- **Home-Lab Observability (`TEL-01`–`TEL-12`, `A20`, `A21`, `A27`):** Gap-aware 24h/7d sparklines, end-to-end `breakId` ledger & Room `v1 -> v2` migration with exported schemas, adaptive EWMA model scoreboard, structured JSONL logger, Liveness vs Readiness matrix, opt-in LAN Prometheus `/metrics` & `/healthz` (`:10880`) + bundled Grafana dashboard (`deploy/grafana/cavefm-dashboard.json`), opt-in 5m outbound webhook, quota burn-rate estimator, 4× true peak + gated LUFS audio metering, interactive Station Doctor, overnight shift report, and local Weekly Wrapped.
+- **Living-Room & Community Features (`FEA-02`, `FEA-03`, `FEA-05`, `FEA-08`–`FEA-12`, `FEA-15`, `A28`):** Opt-in LAN Couch Remote Pad + QR pairing, consent-gated 5–10s Voice-Note Call-In pipeline, 5 atomic 1-tap Mood Presets with Undo, Sleep Timer / Quiet Hours / 08:30 Morning Wake-Up Drop, Hall of Fame clip saver & dark quote card exporter, 4 versioned `station-packs/` (Athens, London, NYC, Berlin), custom SAF soundboard importer, opt-in Intent automation receiver, Talkover Calibration slider, Quick Settings Tile, and Home-Screen Widget.
+- **Release & Contributor Infrastructure (`BE-06`, `BE-11`, `BE-12`, `BE-13`, `A26`, `A29`, `A30`):** Modular DI sub-graphs (`StorageGraph`, `AiGraph`, `RadioGraph`), feature ViewModels, GitHub Actions v5 CI + signed R8 `release.yml`, JVM golden visual gallery + Compose semantics parity tests, hardened `--dry-run`/`--backup`/`--restore` deploy script, `docs/ARCHITECTURE.md`, and 5 ADRs.
+
+### Fixed
+- **Delivery Integrity & Safety (`R01`–`R13`, `BE-01`, `BE-03`, `BE-04`):** Generic HTTP 404 model disable across all keys, SHA-256 key-fingerprint cooldown persistence across reorders/restarts, transactional Room commit + shoutout consume ONLY after confirmed playback success, atomic WAV regeneration with SHA-256 `AssetManifestStore`, `LivePlaybackPriorityGate` protecting live voice from preview overlap, and strict Bluetooth output-loss freeze.
+
+## [1.0.0] — 2026-12-14
+- Initial public open-source release of CaveFM (5-tab native Android Compose app, pure-Kotlin DSP, Gemini BYOK cascade, Spotify PKCE, Room WAL, 106 initial tests).

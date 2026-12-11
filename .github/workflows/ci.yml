@@ -7,13 +7,13 @@ on:
     branches: [ "**" ]
 
 jobs:
-  build:
+  verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -22,38 +22,33 @@ jobs:
         run: yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v5
 
-      - name: Code style (ktlint)
-        run: ./gradlew :app:ktlintCheck --console=plain
+      - name: Ensure verification tooling is present
+        run: command -v rg >/dev/null && command -v git >/dev/null
 
-      - name: Unit tests (Skeptical TDD suite)
-        run: ./gradlew :app:testDebugUnitTest --console=plain
+      - name: Run unified verification gate (ktlint, TDD, lint, debug APK, hygiene, <300 LOC)
+        run: ./scripts/verify_all.sh
 
-      - name: Android Lint
-        run: ./gradlew :app:lintDebug --console=plain
-
-      - name: Assemble debug APK
-        run: ./gradlew :app:assembleDebug --console=plain
-
-      - name: Open-source, security & scope hygiene audit
-        run: |
-          if git grep -nE "AIza[0-9A-Za-z_-]{20,}|SPOTIFY_CLIENT_SECRET[[:space:]]*=|sk-[A-Za-z0-9]{20,}" -- ':!app/src/test/' ':!scripts/verify_all.sh' ':!.github/workflows/ci.yml'; then exit 1; fi
-          if grep -rnE "(audio-features|/recommendations|/top-tracks)" app/src/main/; then exit 1; fi
-          if grep -rniE "\b(fake_ad|play_ad|ad_every_n|commercials)\b" app/src/main/; then exit 1; fi
-          if grep -rniE "(multiple free accounts|bypass.*quota|farm.*keys|circumvent.*limit)" README.md app/src/main/; then exit 1; fi
-          if grep -rniE "(termux|macrodroid|ffmpeg|soloist|fish_audio|omlx|telegram_bot|icecast)" app/src/main/; then exit 1; fi
-          if grep -rnE "(alexa|spotify|gta)" app/build.gradle.kts; then exit 1; fi
+      - name: Smoke-check minified R8 release build
+        run: ./gradlew :app:assembleRelease --console=plain
 
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: cavefm-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
 
+      - name: Upload visual gallery renders
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: visual-gallery
+          path: app/build/gallery/
+
       - name: Upload test reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: test-reports
           path: app/build/reports/tests/
