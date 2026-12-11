@@ -11,58 +11,64 @@ import kotlin.math.roundToInt
 
 /**
  * Six mastering presets + bed sidechain mixer, all pure Kotlin on FloatArray.
- * 20 s of 24 kHz mono processes in well under 15 ms on a Galaxy S22.
+ * One working buffer per clip. Only the echo tail extends the result.
  */
 object BroadcastDspChain {
     fun process(
         samples: FloatArray,
         sampleRate: Int,
         preset: FxPreset,
+    ): FloatArray = master(samples.copyOf(), sampleRate, preset)
+
+    fun master(
+        buffer: FloatArray,
+        sampleRate: Int,
+        preset: FxPreset,
     ): FloatArray {
-        var out = samples
+        var out = buffer
         when (preset) {
             FxPreset.FM_BROADCAST -> {
-                out = BiquadFilter.highPass(sampleRate, 85.0).processBuffer(out)
-                out = BiquadFilter.peakingEq(sampleRate, 130.0, 1.2, 2.5).processBuffer(out)
-                out = BiquadFilter.peakingEq(sampleRate, 320.0, 1.4, -1.5).processBuffer(out)
-                out = BiquadFilter.peakingEq(sampleRate, 3800.0, 1.5, 2.4).processBuffer(out)
-                out = DynamicsProcessor.compress(out, sampleRate)
-                out = DynamicsProcessor.normalizeLoudness(out, sampleRate)
+                out = BiquadFilter.highPass(sampleRate, 85.0).processInPlace(out)
+                out = BiquadFilter.peakingEq(sampleRate, 130.0, 1.2, 2.5).processInPlace(out)
+                out = BiquadFilter.peakingEq(sampleRate, 320.0, 1.4, -1.5).processInPlace(out)
+                out = BiquadFilter.peakingEq(sampleRate, 3800.0, 1.5, 2.4).processInPlace(out)
+                out = DynamicsProcessor.compress(out, sampleRate, inPlace = true)
+                out = DynamicsProcessor.normalizeLoudness(out, sampleRate, inPlace = true)
             }
             FxPreset.PIRATE_GRITTY -> {
-                out = BiquadFilter.highPass(sampleRate, 85.0).processBuffer(out)
-                out = BiquadFilter.peakingEq(sampleRate, 130.0, 1.2, 2.5).processBuffer(out)
-                out = BiquadFilter.peakingEq(sampleRate, 320.0, 1.4, -1.5).processBuffer(out)
-                out = BiquadFilter.peakingEq(sampleRate, 3800.0, 1.5, 2.4).processBuffer(out)
-                out = DynamicsProcessor.softClip(out, 1.3)
+                out = BiquadFilter.highPass(sampleRate, 85.0).processInPlace(out)
+                out = BiquadFilter.peakingEq(sampleRate, 130.0, 1.2, 2.5).processInPlace(out)
+                out = BiquadFilter.peakingEq(sampleRate, 320.0, 1.4, -1.5).processInPlace(out)
+                out = BiquadFilter.peakingEq(sampleRate, 3800.0, 1.5, 2.4).processInPlace(out)
+                out = DynamicsProcessor.softClip(out, 1.3, inPlace = true)
                 // Keep cutoff strictly below Nyquist at 24 kHz TTS output (10.5 kHz pirate FM roll-off).
-                out = BiquadFilter.lowPass(sampleRate, min(10500.0, sampleRate * 0.44)).processBuffer(out)
-                out = DynamicsProcessor.compress(out, sampleRate)
-                out = DynamicsProcessor.normalizeLoudness(out, sampleRate)
+                out = BiquadFilter.lowPass(sampleRate, min(10500.0, sampleRate * 0.44)).processInPlace(out)
+                out = DynamicsProcessor.compress(out, sampleRate, inPlace = true)
+                out = DynamicsProcessor.normalizeLoudness(out, sampleRate, inPlace = true)
             }
             FxPreset.LATE_NIGHT_INTIMATE -> {
-                out = BiquadFilter.highPass(sampleRate, 75.0).processBuffer(out)
-                out = BiquadFilter.peakingEq(sampleRate, 115.0, 1.1, 3.4).processBuffer(out)
-                out = BiquadFilter.peakingEq(sampleRate, 3400.0, 1.4, 1.5).processBuffer(out)
-                out = DynamicsProcessor.compress(out, sampleRate, thresholdDb = -20.0, ratio = 2.8)
-                out = DynamicsProcessor.normalizeLoudness(out, sampleRate)
+                out = BiquadFilter.highPass(sampleRate, 75.0).processInPlace(out)
+                out = BiquadFilter.peakingEq(sampleRate, 115.0, 1.1, 3.4).processInPlace(out)
+                out = BiquadFilter.peakingEq(sampleRate, 3400.0, 1.4, 1.5).processInPlace(out)
+                out = DynamicsProcessor.compress(out, sampleRate, thresholdDb = -20.0, ratio = 2.8, inPlace = true)
+                out = DynamicsProcessor.normalizeLoudness(out, sampleRate, inPlace = true)
             }
             FxPreset.CLEAN_STUDIO -> {
-                out = BiquadFilter.highPass(sampleRate, 70.0).processBuffer(out)
-                out = DynamicsProcessor.compress(out, sampleRate, thresholdDb = -20.0, ratio = 2.2)
-                out = DynamicsProcessor.normalizeLoudness(out, sampleRate)
+                out = BiquadFilter.highPass(sampleRate, 70.0).processInPlace(out)
+                out = DynamicsProcessor.compress(out, sampleRate, thresholdDb = -20.0, ratio = 2.2, inPlace = true)
+                out = DynamicsProcessor.normalizeLoudness(out, sampleRate, inPlace = true)
             }
             FxPreset.STINGER_CAVE_FX -> {
-                out = process(samples, sampleRate, FxPreset.FM_BROADCAST)
+                out = master(out, sampleRate, FxPreset.FM_BROADCAST)
                 out = slapbackDelay(out, sampleRate)
-                out = DynamicsProcessor.limit(out)
+                out = DynamicsProcessor.limit(out, inPlace = true)
             }
             FxPreset.TELEPHONE_CALLER -> {
-                out = BiquadFilter.highPass(sampleRate, 320.0).processBuffer(out)
-                out = BiquadFilter.lowPass(sampleRate, 3300.0).processBuffer(out)
+                out = BiquadFilter.highPass(sampleRate, 320.0).processInPlace(out)
+                out = BiquadFilter.lowPass(sampleRate, 3300.0).processInPlace(out)
                 out = quantize10Bit(out)
-                out = DynamicsProcessor.compress(out, sampleRate, thresholdDb = -22.0, ratio = 5.0)
-                out = DynamicsProcessor.limit(out)
+                out = DynamicsProcessor.compress(out, sampleRate, thresholdDb = -22.0, ratio = 5.0, inPlace = true)
+                out = DynamicsProcessor.limit(out, inPlace = true)
             }
         }
         return out
@@ -118,7 +124,8 @@ object BroadcastDspChain {
     /** Subtle 10-bit quantisation grit for the telephone caller preset. */
     private fun quantize10Bit(samples: FloatArray): FloatArray {
         val levels = 512.0
-        return FloatArray(samples.size) { (samples[it] * levels).roundToInt() / levels.toFloat() }
+        for (i in samples.indices) samples[i] = (samples[i] * levels).roundToInt() / levels.toFloat()
+        return samples
     }
 
     /**
@@ -166,6 +173,6 @@ object BroadcastDspChain {
             smoothGain = gCoeff * smoothGain + (1f - gCoeff) * targetGain
             out[i] = v + bedLooped[i] * smoothGain
         }
-        return DynamicsProcessor.limit(out)
+        return DynamicsProcessor.limit(out, inPlace = true)
     }
 }
