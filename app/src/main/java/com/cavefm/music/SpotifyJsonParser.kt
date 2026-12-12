@@ -31,6 +31,7 @@ internal object SpotifyJsonParser {
             albumArtUrl = artUrl,
             durationMs = item["duration_ms"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0,
             progressMs = o["progress_ms"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0,
+            contextUri = (o["context"] as? JsonObject)?.get("uri")?.jsonPrimitive?.contentOrNull,
             isPlaying = o["is_playing"]?.jsonPrimitive?.contentOrNull?.toBoolean() ?: false,
         )
     }
