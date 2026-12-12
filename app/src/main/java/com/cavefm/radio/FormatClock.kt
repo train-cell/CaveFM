@@ -4,6 +4,7 @@ import com.cavefm.domain.model.FormatClockConfig
 import com.cavefm.domain.model.SegmentType
 
 /** Mutable counters the Format Clock keeps between aired segments. */
+@kotlinx.serialization.Serializable
 data class FormatClockState(
     val tracksSinceSkit: Int = 0,
     val tracksSinceDjBreak: Int = 0,
@@ -18,6 +19,7 @@ data class FormatClockState(
 data class FormatClockDecision(
     val segment: SegmentType,
     val twoSpeaker: Boolean,
+    val plan: EditorialPlan? = null,
 )
 
 /**

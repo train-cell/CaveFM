@@ -1,18 +1,20 @@
 package com.cavefm.radio
 
 import com.cavefm.audio.dsp.BroadcastDspChain
+import com.cavefm.audio.dsp.BroadcastDspV2
 import com.cavefm.audio.dsp.DynamicsProcessor
 import com.cavefm.audio.dsp.ProceduralSfxSynth
+import com.cavefm.audio.dsp.ShiftSignatureSynth
 import com.cavefm.audio.dsp.WavCodec
-import com.cavefm.brain.GeminiHttpError
+import com.cavefm.brain.AiProviderRegistry
 import com.cavefm.brain.GeminiRouter
 import com.cavefm.brain.GeminiTtsClient
 import com.cavefm.brain.ScriptGenerator
 import com.cavefm.brain.ScriptRequest
+import com.cavefm.brain.TtsPronunciationDictionary
 import com.cavefm.core.TimeProvider
 import com.cavefm.domain.model.CALLER_VOICES
 import com.cavefm.domain.model.SegmentType
-import kotlinx.coroutines.CancellationException
 import java.io.File
 import kotlin.math.pow
 
@@ -29,6 +31,11 @@ class LiveBreakFactory(
     private val telemetry: com.cavefm.radio.TelemetrySink? = null,
     private val prebuiltAssetsRoot: File? = null,
     private val logger: com.cavefm.core.RedactedLogger? = null,
+    private val localRegistryProvider: (() -> AiProviderRegistry?)? = null,
+    private val voices: com.cavefm.brain.VoicePipeline =
+        com.cavefm.brain.VoicePipeline(tts, {
+            router
+        }, { localRegistryProvider?.invoke() }, clock),
 ) : BreakFactory {
     fun refresh(
         scripts: ScriptGenerator,
@@ -42,32 +49,85 @@ class LiveBreakFactory(
         prebuiltFor(request.segment)?.let { return it }
 
         val llmStart = clock.epochMillis()
+        val lan = request.settings.localLanAi
         val script =
-            scripts.generate(
+            scripts.generatePreferred(
                 ScriptRequest(request.persona, request.settings, request.context, request.twoSpeaker),
+                localRegistryProvider,
             )
         val llmMs = clock.epochMillis() - llmStart
         telemetry?.recordLlm(llmMs)
+        telemetry?.recordStage(request.breakId, PipelineStage.VOICE, script.llmModel, llmMs)
         repeat(script.repairs) { telemetry?.recordScriptRepair() }
 
         val ttsStart = clock.epochMillis()
         val useTwoSpeaker = script.effectiveTwoSpeaker
-        val callerVoice = if (useTwoSpeaker) CALLER_VOICES.random() else null
-        val (ttsSel, audio) = synthesizeWithFailover(request, script.text, callerVoice)
+        val callerVoice = if (useTwoSpeaker) request.secondVoice ?: CALLER_VOICES.random() else null
+        val spokenText = TtsPronunciationDictionary(request.settings.ttsPronunciations).forTts(script.text)
+        val turns =
+            if (callerVoice == null) {
+                emptyList()
+            } else {
+                com.cavefm.audio.dsp.CallerBitAssembler
+                    .parseTurns(spokenText)
+            }
+        val split = turns.size in 2..6 && request.segment == SegmentType.CALLER_BIT && request.secondVoice == null
+        val (ttsSel, audio) =
+            if (split) {
+                renderCaller(request, turns, requireNotNull(callerVoice))
+            } else {
+                voices.render(
+                    lan,
+                    com.cavefm.brain.TtsPrompt(
+                        request.persona.directorsNote,
+                        spokenText,
+                        voiceName = request.persona.voiceName,
+                        callerVoice = callerVoice,
+                    ),
+                    com.cavefm.brain.SynthesisPurpose.LIVE,
+                )
+            }
         val ttsMs = clock.epochMillis() - ttsStart
         telemetry?.recordTts(ttsMs)
+        telemetry?.recordStage(request.breakId, PipelineStage.DSP, ttsSel.model, ttsMs)
 
         val dspStart = clock.epochMillis()
         val trimmed = BroadcastDspChain.trimSilenceAndFade(audio.samples, audio.sampleRate)
-        var mastered = BroadcastDspChain.process(trimmed, audio.sampleRate, request.persona.fxPreset)
+        val deEssed = BroadcastDspV2.deEss(trimmed, audio.sampleRate)
+        var mastered = if (split)deEssed else BroadcastDspChain.process(deEssed, audio.sampleRate, request.persona.fxPreset)
+        if (request.secondVoice != null && mastered.size > 45 * audio.sampleRate)error("dialogue too long")
+        if (request.settings.audio.duckMode.name == "PAUSE_RESUME_WITH_BED") {
+            val style =
+                runCatching {
+                    com.cavefm.audio.dsp.TalkoverBedStyle
+                        .valueOf(request.settings.talkoverBedStyle)
+                }.getOrDefault(com.cavefm.audio.dsp.TalkoverBedStyle.NONE)
+            if (style != com.cavefm.audio.dsp.TalkoverBedStyle.NONE) {
+                val bed =
+                    com.cavefm.audio.dsp.MusicalBedSynth
+                        .generate(style, audio.sampleRate)
+                mastered = BroadcastDspChain.mixWithBed(mastered, bed, audio.sampleRate, request.settings.audio.bedDuckDb)
+            }
+        }
         val gainDb = request.settings.audio.voiceGainDb
         if (gainDb != 0f) {
             val gain = 10.0.pow(gainDb.toDouble() / 20.0).toFloat()
             mastered = DynamicsProcessor.limit(FloatArray(mastered.size) { mastered[it] * gain })
         }
         if (request.settings.audio.prependStaticSfx && request.segment != SegmentType.OFFLINE_FALLBACK) {
-            val click = ProceduralSfxSynth.generateStaticClick(audio.sampleRate)
-            mastered = click + mastered
+            val leadSfx =
+                when (request.segment) {
+                    SegmentType.SHIFT_HANDOVER ->
+                        BroadcastDspV2.crossfadeStitch(
+                            ProceduralSfxSynth.generateTuningSweep(audio.sampleRate),
+                            audio.sampleRate,
+                            ShiftSignatureSynth.forPersona(request.persona.name, audio.sampleRate),
+                            audio.sampleRate,
+                        )
+                    SegmentType.NEWS_BULLETIN, SegmentType.PARODY_SKIT -> ProceduralSfxSynth.generateSubDrop(audio.sampleRate)
+                    else -> ProceduralSfxSynth.generateStaticClick(audio.sampleRate)
+                }
+            mastered = BroadcastDspV2.crossfadeStitch(leadSfx, audio.sampleRate, mastered, audio.sampleRate)
         }
         val dspMs = clock.epochMillis() - dspStart
         telemetry?.recordDsp(dspMs)
@@ -94,38 +154,33 @@ class LiveBreakFactory(
         )
     }
 
-    private suspend fun synthesizeWithFailover(
+    private suspend fun renderCaller(
         request: BreakRequest,
-        scriptText: String,
-        callerVoice: String?,
+        turns: List<com.cavefm.audio.dsp.SpeakerTurn>,
+        caller: String,
     ): Pair<com.cavefm.brain.RouterSelection, com.cavefm.brain.TtsAudio> {
-        val triedPairs = mutableSetOf<Pair<String, String>>()
-        while (true) {
-            val sel = router.selectTts(excludePairs = triedPairs)
-            try {
-                val audio =
-                    tts.synthesize(
-                        apiKey = sel.key.apiKey,
-                        model = sel.model,
-                        directorNote = request.persona.directorsNote,
-                        script = scriptText,
-                        voiceName = request.persona.voiceName,
-                        callerVoice = callerVoice,
+        var selection: com.cavefm.brain.RouterSelection? = null
+        var frames = 0
+        val parts =
+            turns.map { turn ->
+                val voice = if (turn.speaker == "DJ")request.persona.voiceName else caller
+                val (sel, audio) =
+                    voices.render(
+                        request.settings.localLanAi,
+                        com.cavefm.brain.TtsPrompt(request.persona.directorsNote, turn.text, voiceName = voice),
+                        com.cavefm.brain.SynthesisPurpose.LIVE,
                     )
-                router.recordSuccess(sel.key.keyId, sel.model)
-                return sel to audio
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: GeminiHttpError) {
-                triedPairs += sel.key.keyId to sel.model
-                router.recordError(sel.key.keyId, sel.model, e.code, e.body)
-                logger?.w("TTS HTTP ${e.code} on ${sel.key.keyId}/${sel.model} -> rotating")
-            } catch (e: Exception) {
-                triedPairs += sel.key.keyId to sel.model
-                router.recordIoError(sel.key.keyId, sel.model)
-                logger?.w("TTS error on ${sel.key.keyId}/${sel.model}: ${e.message} -> rotating")
+                selection = sel
+                val pcm = BroadcastDspV2.resampleFloat(audio.samples, audio.sampleRate, 24000)
+                frames += pcm.size
+                require(frames <= 43 * 24000)
+                com.cavefm.audio.dsp
+                    .SpeakerAudio(turn.speaker, pcm)
             }
-        }
+        val joined =
+            com.cavefm.audio.dsp.CallerBitAssembler
+                .assembleTurns(parts, 24000, request.persona.fxPreset)
+        return requireNotNull(selection) to com.cavefm.brain.TtsAudio(joined, 24000)
     }
 
     private fun prebuiltFor(segment: SegmentType): BreakArtifact? {
@@ -137,7 +192,7 @@ class LiveBreakFactory(
                 else -> return null
             }
         val file = folder.listFiles()?.filter { it.extension == "wav" }?.randomOrNull() ?: return null
-        val duration = runCatching { WavCodec.decode(file.readBytes()).durationSec }.getOrDefault(0f)
+        val duration = runCatching { WavCodec.decode(file.readBytes()).durationSec }.getOrNull() ?: return null
         return BreakArtifact(
             filePath = file.path,
             transcript = file.nameWithoutExtension.replace('_', ' '),
@@ -161,11 +216,10 @@ class AssetFallbackSource(
 ) : FallbackSource {
     override suspend fun random(): BreakArtifact? {
         val files = fallbackDir.listFiles()?.filter { it.extension == "wav" }.orEmpty()
-        val file = files.randomOrNull() ?: return null
-        val duration =
-            runCatching {
-                WavCodec.decode(file.readBytes()).durationSec
-            }.getOrDefault(0f)
+        val (file, duration) =
+            files.shuffled().firstNotNullOfOrNull { candidate ->
+                runCatching { candidate to WavCodec.decode(candidate.readBytes()).durationSec }.getOrNull()
+            } ?: return null
         return BreakArtifact(
             filePath = file.path,
             transcript = "",
