@@ -12,6 +12,8 @@ object CachePruner {
         maxFiles: Int,
         maxAgeHours: Int,
         nowEpochMs: Long,
+        protectedPaths: Set<String> = emptySet(),
+        clear: Boolean = false,
     ): Int {
         if (!dir.exists() || !dir.isDirectory) return 0
         val cutoff = nowEpochMs - maxAgeHours.coerceAtLeast(1) * 3_600_000L
@@ -24,10 +26,28 @@ object CachePruner {
         files.forEachIndexed { index, file ->
             val expired = file.lastModified() in 1 until cutoff
             val overLimit = index >= maxFiles.coerceAtLeast(1)
-            if ((expired || overLimit) && file.delete()) {
+            if (file.path !in protectedPaths && (clear || expired || overLimit) && file.delete()) {
                 deleted++
             }
         }
         return deleted
     }
+}
+
+internal fun maintainCache(
+    snapshot: DirectorState,
+    cfg: com.cavefm.domain.model.AudioSettings,
+    dir: File?,
+    now: Long,
+    clear: Boolean,
+) {
+    if (dir == null || snapshot.phase == com.cavefm.domain.model.DirectorPhase.PRE_GENERATING)return
+    CachePruner.prune(
+        dir,
+        cfg.cacheMaxFiles,
+        cfg.cacheMaxAgeHours,
+        now,
+        setOfNotNull(snapshot.armed?.filePath, snapshot.speaking?.filePath),
+        clear,
+    )
 }
