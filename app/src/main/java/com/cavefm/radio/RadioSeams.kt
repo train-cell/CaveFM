@@ -9,13 +9,27 @@ import com.cavefm.domain.model.SegmentType
 import com.cavefm.domain.model.ShoutoutItem
 import com.cavefm.domain.model.TrackInfo
 
-/** Seam: everything the Director needs from Spotify. */
+enum class MusicSourceType { SPOTIFY, DEMO, LOCAL_FOLDER, MEDIA_SESSION, ICY_STREAM }
+
+data class SourceCapabilities(
+    val canBrowsePlaylists: Boolean = true,
+    val canControlPlayback: Boolean = true,
+    val canQueue: Boolean = true,
+    val allowsAiMetadata: Boolean = true,
+)
+
+/** Seam: everything the Director needs from any pluggable music source. */
 interface MusicSource {
+    val type: MusicSourceType get() = MusicSourceType.SPOTIFY
+    val capabilities: SourceCapabilities get() = SourceCapabilities()
+
     suspend fun state(): TrackInfo?
 
     suspend fun nextInQueue(): TrackInfo?
 
     suspend fun playContext(uri: String?): Boolean
+
+    fun close() {}
 }
 
 /** Seam: live context (clock/weather/news) for one segment. */
@@ -63,6 +77,8 @@ data class BreakRequest(
     val persona: DjPersona,
     val context: BroadcastContext,
     val settings: com.cavefm.domain.model.StationSettings,
+    val breakId: String = "",
+    val secondVoice: String? = null,
 )
 
 /** Seam: random pre-rendered offline clip used when generation fails. */
@@ -74,7 +90,11 @@ interface FallbackSource {
 interface ShoutoutSource {
     suspend fun pending(): List<ShoutoutItem>
 
-    suspend fun insert(item: ShoutoutItem)
+    /** Inserts and returns the new queue row id (0 when the fake cannot assign one). */
+    suspend fun insert(item: ShoutoutItem): Long
+
+    /** Removes a not-yet-consumed queue row (R03 undo). */
+    suspend fun undo(id: Long)
 
     suspend fun consume(id: Long)
 }
@@ -86,6 +106,24 @@ interface PersonaSource {
 
 /** Seam: telemetry recording for the director pipeline. */
 interface TelemetrySink {
+    fun recordStage(
+        id: String,
+        stage: PipelineStage,
+        model: String?,
+        ms: Long,
+    ) {}
+
+    fun recordAttempt(event: com.cavefm.data.db.BreakEvent) {}
+
+    fun recordAudio(
+        quality: com.cavefm.audio.dsp.ProgramQuality,
+        underruns: Int?,
+    ) {}
+
+    fun recordFailure(reason: String) {}
+
+    fun pregenBudgetMs(): Long? = null
+
     fun recordSpotifyPoll(ms: Long)
 
     fun recordTotalPregen(ms: Long)
@@ -117,4 +155,7 @@ data class DirectorState(
     val lastQuote: String? = null,
     val muted: Boolean = false,
     val offlineFallbacks: Int = 0,
+    val speaking: ArmedBreak? = null,
+    val lastFailure: String? = null,
+    val outputLost: Boolean = false,
 )
