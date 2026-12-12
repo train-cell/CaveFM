@@ -22,6 +22,23 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
+ * Library seam consumed by [com.cavefm.ui.viewmodel.PlaylistsViewModel]: the four
+ * Spotify calls the library screen needs, plus the last error label. Keeps the
+ * ViewModel testable without a network client.
+ */
+interface SpotifyLibrary {
+    val lastError: String?
+
+    suspend fun playlists(): List<SpotifyPlaylist>
+
+    suspend fun likedTracks(limit: Int = 50): List<TrackInfo>
+
+    suspend fun queue(uri: String): Boolean
+
+    suspend fun searchChecked(query: String): List<TrackInfo>
+}
+
+/**
  * 2026-compliant Spotify Web API client. Uses only active endpoints
  * (player, queue, playlists, saved tracks, play/pause, search, me) — never
  * deprecated catalog/feature endpoints. Handles 204, 401 refresh retry, 429
@@ -34,14 +51,14 @@ class SpotifyApiClient(
     private val clock: TimeProvider = SystemTimeProvider(),
     private val onRateLimit: () -> Unit = {},
     private val logger: RedactedLogger? = null,
-) {
+) : SpotifyLibrary {
     private val json = Json { ignoreUnknownKeys = true }
 
     @Volatile
     private var rateLimitUntilEpochMs: Long = 0L
 
     @Volatile
-    var lastError: String? = null
+    override var lastError: String? = null
         private set
 
     suspend fun currentUserDisplayName(): String? =
@@ -69,7 +86,7 @@ class SpotifyApiClient(
         }
 
     /** Loads all user playlists across up to 4 pages (200 playlists). */
-    suspend fun playlists(): List<SpotifyPlaylist> {
+    override suspend fun playlists(): List<SpotifyPlaylist> {
         lastError = null
         val all = mutableListOf<SpotifyPlaylist>()
         var nextPath: String? = "/me/playlists?limit=50"
@@ -87,7 +104,7 @@ class SpotifyApiClient(
     }
 
     /** Loads up to 150 of the user's Liked Songs (`GET /v1/me/tracks`, requires `user-library-read`). */
-    suspend fun likedTracks(limit: Int = 50): List<TrackInfo> {
+    override suspend fun likedTracks(limit: Int): List<TrackInfo> {
         lastError = null
         val all = mutableListOf<TrackInfo>()
         var nextPath: String? = "/me/tracks?limit=${limit.coerceIn(1, 50)}"
@@ -125,13 +142,17 @@ class SpotifyApiClient(
 
     suspend fun pause(): Boolean = put("/me/player/pause", null)
 
-    suspend fun queue(uri: String): Boolean = post("/me/player/queue?uri=${java.net.URLEncoder.encode(uri, "UTF-8")}", null)
+    override suspend fun queue(uri: String): Boolean = post("/me/player/queue?uri=${java.net.URLEncoder.encode(uri, "UTF-8")}", null)
 
-    suspend fun search(query: String): List<TrackInfo> {
+    suspend fun search(query: String): List<TrackInfo> = searchResult(query).orEmpty()
+
+    override suspend fun searchChecked(query: String): List<TrackInfo> = checkNotNull(searchResult(query))
+
+    private suspend fun searchResult(query: String): List<TrackInfo>? {
         val root =
             get("/search?type=track&limit=5&q=${java.net.URLEncoder.encode(query, "UTF-8")}")
-                ?: return emptyList()
-        val items = (root["tracks"] as? JsonObject)?.get("items") as? JsonArray ?: return emptyList()
+                ?: return null
+        val items = (root["tracks"] as? JsonObject)?.get("items") as? JsonArray ?: return null
         return items.mapNotNull { (it as? JsonObject)?.let { o -> SpotifyJsonParser.parseTrack(o) } }
     }
 
