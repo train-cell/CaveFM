@@ -7,7 +7,7 @@ fun progressFraction(
 
 fun formatClock(millis: Long): String {
     val seconds = millis.coerceAtLeast(0L) / 1000L
-    return "%d:%02d".format(seconds / 60L, seconds % 60L)
+    return "%02d:%02d".format(seconds / 60L, seconds % 60L)
 }
 
 fun maskCredential(value: String): String =
