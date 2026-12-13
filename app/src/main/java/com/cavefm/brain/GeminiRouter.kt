@@ -4,6 +4,7 @@ import com.cavefm.core.TimeProvider
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.util.concurrent.CopyOnWriteArrayList
 
 /** An opaque BYOK key slot; the raw key never enters metrics, DB, UI or logs. */
 data class KeySlot(
@@ -36,32 +37,48 @@ class GeminiRouter(
     private val clock: TimeProvider,
     private val pacificZone: ZoneId = PACIFIC,
 ) {
+    private val lock = Any()
     private val pairCooldown = mutableMapOf<Pair<String, String>, Long>()
     private val keyQuarantine = mutableMapOf<String, Long>()
     private val modelDisabledUntil = mutableMapOf<String, Long>()
     private val rrCursor = mutableMapOf<String, Int>()
+    private val pairMetrics = mutableMapOf<Pair<String, String>, PairMetrics>()
 
-    val alerts = mutableListOf<StationAlertEvent>()
+    private class PairMetrics(
+        var successCount: Int = 0,
+        var error429Rpm: Int = 0,
+        var error429Rpd: Int = 0,
+        var errorOther: Int = 0,
+        var lastUsedEpochMs: Long = 0,
+    )
+
+    private fun metricsFor(
+        keyId: String,
+        model: String,
+    ) = pairMetrics.getOrPut(keyId to model) { PairMetrics() }
+
+    val alerts: MutableList<StationAlertEvent> = CopyOnWriteArrayList()
 
     fun selectLlm(): RouterSelection = select(llmModels)
 
     fun selectTts(): RouterSelection = select(ttsModels)
 
-    private fun select(models: List<String>): RouterSelection {
-        val now = clock.epochMillis()
-        var attempts = 0
-        for (model in models) {
-            if ((modelDisabledUntil[model] ?: 0L) > now) continue
-            val available = keys.filter { isKeyUsable(it, model, now) }
-            if (available.isEmpty()) continue
-            attempts += available.size
-            val cursor = rrCursor.getOrDefault(model, 0)
-            val key = available[cursor % available.size]
-            rrCursor[model] = cursor + 1
-            return RouterSelection(key, model)
+    private fun select(models: List<String>): RouterSelection =
+        synchronized(lock) {
+            val now = clock.epochMillis()
+            var attempts = 0
+            for (model in models) {
+                if ((modelDisabledUntil[model] ?: 0L) > now) continue
+                val available = keys.filter { isKeyUsable(it, model, now) }
+                if (available.isEmpty()) continue
+                attempts += available.size
+                val cursor = rrCursor.getOrDefault(model, 0)
+                val key = available[cursor % available.size]
+                rrCursor[model] = cursor + 1
+                return RouterSelection(key, model)
+            }
+            throw AllProvidersExhaustedException(attempts)
         }
-        throw AllProvidersExhaustedException(attempts)
-    }
 
     private fun isKeyUsable(
         key: KeySlot,
@@ -72,75 +89,117 @@ class GeminiRouter(
     fun recordSuccess(
         keyId: String,
         model: String,
-    ) {
+    ) = synchronized(lock) {
         pairCooldown.remove(keyId to model)
+        val m = metricsFor(keyId, model)
+        m.successCount++
+        m.lastUsedEpochMs = clock.epochMillis()
     }
 
     /**
      * Deterministic HTTP error classification. Returns the cooldown applied
-     * (0 when the error disables a model or quarantines a key instead).
+     * (or disable/quarantine window).
      */
     fun recordError(
         keyId: String,
         model: String,
         httpCode: Int,
         body: String,
-    ): Long {
-        val now = clock.epochMillis()
-        return when {
-            httpCode == 429 && isDailyQuota(body) -> {
-                val until = nextPacificMidnightPlus5(now)
-                pairCooldown[keyId to model] = until
-                until - now
-            }
-            httpCode == 429 -> {
-                pairCooldown[keyId to model] = now + RPM_COOLDOWN_MS
-                RPM_COOLDOWN_MS
-            }
-            httpCode in SERVER_CODES -> {
-                pairCooldown[keyId to model] = now + SERVER_COOLDOWN_MS
-                SERVER_COOLDOWN_MS
-            }
-            (httpCode == 404 || httpCode == 400) && isModelMissing(body) -> {
-                modelDisabledUntil[model] = now + MODEL_DISABLE_MS
-                MODEL_DISABLE_MS
-            }
-            httpCode == 401 || httpCode == 403 -> {
-                keyQuarantine[keyId] = now + KEY_QUARANTINE_MS
-                alerts.add(StationAlertEvent.KeyInvalid(keyId))
-                KEY_QUARANTINE_MS
-            }
-            else -> {
-                pairCooldown[keyId to model] = now + SERVER_COOLDOWN_MS
-                SERVER_COOLDOWN_MS
+    ): Long =
+        synchronized(lock) {
+            val now = clock.epochMillis()
+            val m = metricsFor(keyId, model)
+            m.lastUsedEpochMs = now
+            when {
+                httpCode == 429 && isDailyQuota(body) -> {
+                    m.error429Rpd++
+                    val until = nextPacificMidnightPlus5(now)
+                    pairCooldown[keyId to model] = until
+                    until - now
+                }
+                httpCode == 429 -> {
+                    m.error429Rpm++
+                    pairCooldown[keyId to model] = now + RPM_COOLDOWN_MS
+                    RPM_COOLDOWN_MS
+                }
+                httpCode in SERVER_CODES -> {
+                    m.errorOther++
+                    pairCooldown[keyId to model] = now + SERVER_COOLDOWN_MS
+                    SERVER_COOLDOWN_MS
+                }
+                (httpCode == 404 || httpCode == 400) && isModelMissing(body) -> {
+                    m.errorOther++
+                    modelDisabledUntil[model] = now + MODEL_DISABLE_MS
+                    MODEL_DISABLE_MS
+                }
+                httpCode == 401 || httpCode == 403 -> {
+                    m.errorOther++
+                    keyQuarantine[keyId] = now + KEY_QUARANTINE_MS
+                    alerts.add(StationAlertEvent.KeyInvalid(keyId))
+                    KEY_QUARANTINE_MS
+                }
+                else -> {
+                    m.errorOther++
+                    pairCooldown[keyId to model] = now + SERVER_COOLDOWN_MS
+                    SERVER_COOLDOWN_MS
+                }
             }
         }
-    }
 
     fun recordIoError(
         keyId: String,
         model: String,
-    ): Long {
-        val now = clock.epochMillis()
-        pairCooldown[keyId to model] = now + SERVER_COOLDOWN_MS
-        return SERVER_COOLDOWN_MS
-    }
+    ): Long =
+        synchronized(lock) {
+            val now = clock.epochMillis()
+            val m = metricsFor(keyId, model)
+            m.errorOther++
+            m.lastUsedEpochMs = now
+            pairCooldown[keyId to model] = now + SERVER_COOLDOWN_MS
+            SERVER_COOLDOWN_MS
+        }
+
+    /** Opaque (keyId, model) health matrix for telemetry; never contains raw keys. */
+    fun metrics(): List<com.cavefm.domain.model.KeyModelMetrics> =
+        synchronized(lock) {
+            pairMetrics.entries.map { entry ->
+                val keyId = entry.key.first
+                val modelName = entry.key.second
+                val m = entry.value
+                val effectiveCooldown =
+                    maxOf(
+                        pairCooldown[entry.key] ?: 0L,
+                        keyQuarantine[keyId] ?: 0L,
+                        modelDisabledUntil[modelName] ?: 0L,
+                    )
+                com.cavefm.domain.model.KeyModelMetrics(
+                    keyId = keyId,
+                    modelName = modelName,
+                    successCount = m.successCount,
+                    error429Rpm = m.error429Rpm,
+                    error429Rpd = m.error429Rpd,
+                    errorOther = m.errorOther,
+                    lastUsedEpochMs = m.lastUsedEpochMs,
+                    cooldownUntilEpochMs = effectiveCooldown,
+                )
+            }
+        }
 
     fun cooldownRemaining(
         keyId: String,
         model: String,
         now: Long = clock.epochMillis(),
-    ): Long = ((pairCooldown[keyId to model] ?: 0L) - now).coerceAtLeast(0L)
+    ): Long = synchronized(lock) { ((pairCooldown[keyId to model] ?: 0L) - now).coerceAtLeast(0L) }
 
     fun isModelDisabled(
         model: String,
         now: Long = clock.epochMillis(),
-    ): Boolean = (modelDisabledUntil[model] ?: 0L) > now
+    ): Boolean = synchronized(lock) { (modelDisabledUntil[model] ?: 0L) > now }
 
     fun isKeyQuarantined(
         keyId: String,
         now: Long = clock.epochMillis(),
-    ): Boolean = (keyQuarantine[keyId] ?: 0L) > now
+    ): Boolean = synchronized(lock) { (keyQuarantine[keyId] ?: 0L) > now }
 
     /** Next 00:05 America/Los_Angeles strictly after [nowEpochMs], DST-safe. */
     private fun nextPacificMidnightPlus5(nowEpochMs: Long): Long {

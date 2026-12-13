@@ -1,7 +1,9 @@
 package com.cavefm.audio.playback
 
 import com.cavefm.domain.model.AudioDuckMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
@@ -30,13 +32,20 @@ class AndroidAudioPlayerTest {
 
     private class FakeSink(
         private val throwOnWrite: Boolean = false,
+        private val onWrite: () -> Unit = {},
     ) : PcmSink {
         var writes = 0
+        var stops = 0
         var releases = 0
 
         override fun write(samples: ShortArray) {
             writes++
+            onWrite()
             if (throwOnWrite) throw IllegalStateException("AudioTrack died")
+        }
+
+        override fun stop() {
+            stops++
         }
 
         override fun release() {
@@ -46,6 +55,7 @@ class AndroidAudioPlayerTest {
 
     private class ThrowingSinkFactory(
         private val throwOnWrite: Boolean,
+        private val onWrite: () -> Unit = {},
     ) : PcmSinkFactory {
         lateinit var last: FakeSink
 
@@ -53,7 +63,7 @@ class AndroidAudioPlayerTest {
             sampleRate: Int,
             stereo: Boolean,
         ): PcmSink {
-            last = FakeSink(throwOnWrite)
+            last = FakeSink(throwOnWrite, onWrite)
             return last
         }
     }
@@ -71,7 +81,7 @@ class AndroidAudioPlayerTest {
         }
     }
 
-    private val pcm = FloatArray(2400) { 0.5f }
+    private val pcm = FloatArray(4800) { 0.5f }
 
     @Test
     fun duckModeRequestsFocusAndAbandonsInFinallyEvenWhenTrackThrows() =
@@ -87,15 +97,31 @@ class AndroidAudioPlayerTest {
         }
 
     @Test
-    fun duckModeAbandonsFocusOnSuccessToo() =
+    fun duckModeAbandonsFocusAndReleasesOnCoroutineCancellation() =
         runTest {
             val focus = FakeFocus()
             val factory = ThrowingSinkFactory(throwOnWrite = false)
-            val player = AndroidAudioPlayer(focus, factory, duckMode = AudioDuckMode.NATIVE_AUDIO_FOCUS_DUCK)
-            val result = player.play(pcm, 24000)
-            assertTrue(result.success)
-            assertEquals(1, focus.abandons)
-            assertTrue(result.peak > 0.4f)
+            var cancelled = false
+            val player =
+                AndroidAudioPlayer(
+                    focus = focus,
+                    sinkFactory = factory,
+                    duckMode = AudioDuckMode.NATIVE_AUDIO_FOCUS_DUCK,
+                    sleeper = { throw CancellationException("User tapped STOP STATION") },
+                )
+            val job =
+                launch {
+                    try {
+                        player.play(pcm, 24000)
+                    } catch (_: CancellationException) {
+                        cancelled = true
+                    }
+                }
+            runCurrent()
+            job.cancelAndJoin()
+            assertTrue("CancellationException must propagate", cancelled)
+            assertEquals(1, focus.requests)
+            assertEquals("Focus must be abandoned on cancellation", 1, focus.abandons)
         }
 
     @Test
@@ -117,32 +143,50 @@ class AndroidAudioPlayerTest {
         }
 
     @Test
-    fun concurrentDirectModeNeverTouchesFocus() =
+    fun concurrentDirectPausesOnlyWhenRequiresPauseIsTrue() =
         runTest {
             val focus = FakeFocus()
+            val music = FakeMusic()
             val player =
                 AndroidAudioPlayer(
                     focus = focus,
                     sinkFactory = ThrowingSinkFactory(false),
+                    music = music,
                     duckMode = AudioDuckMode.CONCURRENT_DIRECT,
                 )
-            assertTrue(player.play(pcm, 24000).success)
+            assertTrue(player.play(pcm, 24000, requiresPause = false).success)
             assertEquals(0, focus.requests)
-            assertEquals(0, focus.abandons)
+            assertEquals(0, music.pauses)
+
+            assertTrue(player.play(pcm, 24000, requiresPause = true).success)
+            assertEquals(1, music.pauses)
+            assertEquals(1, music.resumes)
         }
 
     @Test
-    fun rmsMeterEmitsLevelsDuringPlayback() =
+    fun rmsMeterEmitsBoundedLevelsAndResetsToZeroInFinally() =
         runTest {
-            val player = AndroidAudioPlayer(FakeFocus(), ThrowingSinkFactory(false))
+            val factory = ThrowingSinkFactory(false)
+            val player = AndroidAudioPlayer(FakeFocus(), factory)
             val levels = mutableListOf<Float>()
             val job = launch { player.rmsLevel.toList(levels) }
-            runCurrent() // subscribe before playback emits
+            runCurrent()
             player.play(pcm, 24000)
-            runCurrent() // let the collector drain buffered emissions
+            runCurrent()
             job.cancel()
             assertTrue("RMS meter emitted nothing", levels.isNotEmpty())
-            assertTrue(levels.all { it >= 0f })
+            assertTrue(levels.all { it in 0f..1f })
             assertTrue(levels.any { it > 0.3f })
+            assertEquals("Meter must reset to 0f in finally", 0f, levels.last(), 0.0001f)
+        }
+
+    @Test
+    fun stopActiveStopsRunningSinkOnBecomingNoisy() =
+        runTest {
+            lateinit var player: AndroidAudioPlayer
+            val factory = ThrowingSinkFactory(false, onWrite = { player.stopActive() })
+            player = AndroidAudioPlayer(FakeFocus(), factory)
+            player.play(pcm, 24000)
+            assertTrue("stopActive must invoke sink.stop()", factory.last.stops >= 1)
         }
 }

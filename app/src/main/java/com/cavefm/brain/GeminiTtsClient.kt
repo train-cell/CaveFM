@@ -20,6 +20,12 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.Base64
 
+/** Typed failure when Gemini TTS returns missing or corrupt inline audio. */
+class TtsDecodeException(
+    message: String,
+    cause: Throwable? = null,
+) : Exception(message, cause)
+
 /** Decoded TTS audio: normalised float PCM (-1..1) plus its sample rate. */
 data class TtsAudio(
     val samples: FloatArray,
@@ -81,11 +87,15 @@ class GeminiTtsClient(
                                     putJsonArray("speakerVoiceConfigs") {
                                         addJsonObject {
                                             put("speaker", "DJ")
-                                            put("voiceName", voiceName)
+                                            putJsonObject("voiceConfig") {
+                                                putJsonObject("prebuiltVoiceConfig") { put("voiceName", voiceName) }
+                                            }
                                         }
                                         addJsonObject {
                                             put("speaker", "CALLER")
-                                            put("voiceName", callerVoice)
+                                            putJsonObject("voiceConfig") {
+                                                putJsonObject("prebuiltVoiceConfig") { put("voiceName", callerVoice) }
+                                            }
                                         }
                                     }
                                 }
@@ -122,14 +132,20 @@ class GeminiTtsClient(
                 ?.jsonObject
         val inline =
             part?.get("inlineData")?.jsonObject
-                ?: throw GeminiHttpError(200, "no inlineData in TTS response")
+                ?: throw TtsDecodeException("no inlineData in TTS response")
         val mimeType = inline["mimeType"]?.jsonPrimitive?.contentOrNull.orEmpty()
         val data = inline["data"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val bytes = Base64.getMimeDecoder().decode(data)
+        if (data.isBlank()) throw TtsDecodeException("empty inlineData payload")
+        val bytes =
+            runCatching { Base64.getMimeDecoder().decode(data) }
+                .getOrElse { throw TtsDecodeException("invalid base64 audio", it) }
         return if ("audio/wav" in mimeType) {
-            val wav = WavCodec.decode(bytes)
+            val wav =
+                runCatching { WavCodec.decode(bytes) }
+                    .getOrElse { throw TtsDecodeException("corrupt wav audio", it) }
             TtsAudio(shortToFloat(wav.samples), wav.sampleRate)
         } else {
+            if (bytes.size < 2) throw TtsDecodeException("empty PCM payload")
             val rate =
                 ratePattern
                     .find(mimeType)

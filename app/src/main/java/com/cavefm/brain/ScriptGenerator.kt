@@ -4,6 +4,12 @@ import com.cavefm.core.TimeProvider
 import com.cavefm.domain.model.DjPersona
 import com.cavefm.domain.model.StationSettings
 
+/** Typed exception thrown when LLM returns unusable/empty scripts after retries. */
+class ScriptGenerationException(
+    message: String,
+    cause: Throwable? = null,
+) : Exception(message, cause)
+
 data class ScriptRequest(
     val persona: DjPersona,
     val settings: StationSettings,
@@ -18,6 +24,7 @@ data class GeneratedScript(
     val llmKeyId: String,
     val llmMs: Long,
     val repairs: Int,
+    val effectiveTwoSpeaker: Boolean = false,
 )
 
 /**
@@ -47,9 +54,14 @@ class ScriptGenerator(
                 router.recordSuccess(selection.key.keyId, selection.model)
                 var text = sanitize(raw)
                 text = trimOverLength(text, maxWordsFor(request))
+                if (text.isBlank()) {
+                    repairs++
+                    lastError = ScriptGenerationException("LLM returned empty script")
+                    return@repeat
+                }
                 if (request.twoSpeaker && !hasCallerLines(text) && attempt == 0) {
                     repairs++
-                    lastError = IllegalStateException("CALLER_BIT missing DJ:/CALLER: lines")
+                    lastError = ScriptGenerationException("CALLER_BIT missing DJ:/CALLER: lines")
                     return@repeat
                 }
                 val llmMs = clock.epochMillis() - started
@@ -66,6 +78,7 @@ class ScriptGenerator(
                     llmKeyId = selection.key.keyId,
                     llmMs = llmMs,
                     repairs = repairs,
+                    effectiveTwoSpeaker = request.twoSpeaker && hasCallerLines(text),
                 )
             } catch (e: GeminiHttpError) {
                 router.recordError(selection.key.keyId, selection.model, e.code, e.body)
@@ -75,16 +88,16 @@ class ScriptGenerator(
                 lastError = e
             }
         }
-        throw lastError ?: IllegalStateException("Script generation failed")
+        throw lastError ?: ScriptGenerationException("Script generation failed")
     }
 
     private fun maxWordsFor(request: ScriptRequest): Int =
         if (request.twoSpeaker) request.settings.formatClock.maxMultiSpeakerWords else request.settings.formatClock.maxScriptWords
 
-    /** Strip markdown fences, surrounding quotes and hallucinated tags. */
+    /** Strip markdown fences (including optional language label), surrounding quotes and hallucinated tags. */
     fun sanitize(raw: String): String {
         var text = raw.trim()
-        text = text.removePrefix("```").removeSuffix("```").trim()
+        text = text.replace(Regex("^```[a-zA-Z0-9_-]*\\s*\\n?"), "").replace(Regex("\\n?```$"), "").trim()
         text = text.removeSurrounding("\"").removeSurrounding("'").trim()
         text =
             tagPattern.replace(text) { match ->
@@ -103,7 +116,7 @@ class ScriptGenerator(
         val kept = words.take(maxWords)
         val joined = kept.joinToString(" ")
         val boundary =
-            Regex("(.*?[.!?])(\\s|$)")
+            Regex("(.*?[.!?;;])(\\s|$)")
                 .findAll(joined)
                 .lastOrNull()
                 ?.groupValues

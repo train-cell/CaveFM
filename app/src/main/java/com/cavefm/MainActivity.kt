@@ -1,28 +1,85 @@
 package com.cavefm
 
+import android.content.Intent
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Text
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.remember
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.cavefm.di.AppContainer
+import com.cavefm.service.CaveFmService
+import com.cavefm.ui.navigation.CaveFmNavHost
 import com.cavefm.ui.theme.CaveFmTheme
+import com.cavefm.ui.viewmodel.StationViewModel
+import kotlinx.coroutines.launch
 
 /**
- * Single-activity Compose host. The full navigation graph lands in Phase 4;
- * this shell keeps the app launchable and the Spotify PKCE redirect reachable.
+ * Single-activity Compose host. Handles the Spotify PKCE redirect
+ * (`cavefm://spotify-callback?code=...`) and hosts the five-screen console.
  */
 class MainActivity : ComponentActivity() {
+    private val container: AppContainer get() = (application as CaveFmApp).container
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleSpotifyRedirect(intent)
         setContent {
             CaveFmTheme {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("CAVE FM 108.8")
-                }
+                val vm =
+                    remember {
+                        StationViewModel(
+                            director = container.director,
+                            settingsRepo = container.settingsRepo,
+                            shoutouts = container.shoutoutSource,
+                            clock = container.clock,
+                            scope = container.appScope,
+                            stationControl = { running ->
+                                if (running) CaveFmService.start(this) else CaveFmService.stop(this)
+                            },
+                        )
+                    }
+                CaveFmNavHost(container = container, vm = vm)
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleSpotifyRedirect(intent)
+    }
+
+    private fun handleSpotifyRedirect(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme != "cavefm" || data.host != "spotify-callback") return
+        val returnedState = data.getQueryParameter("state")
+        if (!container.spotifyAuth.verifyState(returnedState)) {
+            container.logger.w("Spotify OAuth state mismatch; ignoring callback")
+            return
+        }
+        val code = data.getQueryParameter("code") ?: return
+        container.appScope.launch {
+            if (container.spotifyAuth.exchangeCode(code)) {
+                container.syncRedactorSecrets()
+            }
+        }
+    }
+
+    /** Immersive kiosk flags driven by the ViewModel state. */
+    fun setKioskImmersive(kiosk: Boolean) {
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        if (kiosk) {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            WindowCompat.setDecorFitsSystemWindows(window, true)
+            controller.show(WindowInsetsCompat.Type.systemBars())
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
 }

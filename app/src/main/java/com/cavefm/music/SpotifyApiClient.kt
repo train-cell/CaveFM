@@ -1,7 +1,11 @@
 package com.cavefm.music
 
+import com.cavefm.core.SystemTimeProvider
+import com.cavefm.core.TimeProvider
 import com.cavefm.domain.model.SpotifyPlaylist
 import com.cavefm.domain.model.TrackInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -15,17 +19,29 @@ import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * 2026-compliant Spotify Web API client. Uses only active endpoints
- * (player, queue, playlists, play/pause, search) — never the deprecated
- * audio-features / recommendations / top-tracks. Handles 204 and 429.
+ * (player, queue, playlists, play/pause, search, me) — never deprecated
+ * catalog/feature endpoints. Handles 204, 401 refresh retry, and 429 backoff.
  */
 class SpotifyApiClient(
     private val http: OkHttpClient,
     private val auth: SpotifyAuthManager,
     private val baseUrl: String = "https://api.spotify.com/v1",
+    private val clock: TimeProvider = SystemTimeProvider(),
+    private val onRateLimit: () -> Unit = {},
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
-    suspend fun state(): TrackInfo? = get("/me/player")?.let { parseTrack(it) }
+    @Volatile
+    private var rateLimitUntilEpochMs: Long = 0L
+
+    suspend fun currentUserDisplayName(): String? = get("/me")?.get("display_name")?.jsonPrimitive?.contentOrNull
+
+    suspend fun state(): TrackInfo? {
+        val root = get("/me/player") ?: return null
+        val playingType = root["currently_playing_type"]?.jsonPrimitive?.contentOrNull
+        if (playingType != null && playingType != "track") return null
+        return parseTrack(root)
+    }
 
     suspend fun nextInQueue(): TrackInfo? =
         get("/me/player/queue")?.let { root ->
@@ -46,14 +62,19 @@ class SpotifyApiClient(
                 id = o["id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 name = o["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 owner =
-                    o["owners"]
-                        ?.jsonArray
-                        ?.firstOrNull()
+                    o["owner"]
                         ?.jsonObject
                         ?.get("display_name")
                         ?.jsonPrimitive
                         ?.contentOrNull
-                        .orEmpty(),
+                        ?: o["owners"]
+                            ?.jsonArray
+                            ?.firstOrNull()
+                            ?.jsonObject
+                            ?.get("display_name")
+                            ?.jsonPrimitive
+                            ?.contentOrNull
+                            .orEmpty(),
                 trackCount =
                     o["tracks"]
                         ?.jsonObject
@@ -122,64 +143,95 @@ class SpotifyApiClient(
     }
 
     private suspend fun get(path: String): JsonObject? {
+        if (clock.epochMillis() < rateLimitUntilEpochMs) return null
         val token = auth.ensureValidToken() ?: return null
-        return execute(buildGet(path).build(), token)
+        val (status, result) = execute(buildGet(path).build(), token)
+        if (status == 401 && auth.refresh()) {
+            val fresh = auth.ensureValidToken() ?: return null
+            return execute(buildGet(path).build(), fresh).second
+        }
+        return result
     }
 
     private suspend fun put(
         path: String,
         body: String?,
     ): Boolean {
+        if (clock.epochMillis() < rateLimitUntilEpochMs) return false
         val token = auth.ensureValidToken() ?: return false
         val builder =
             Request
                 .Builder()
                 .url("$baseUrl$path")
                 .put((body ?: "{}").toRequestBodyJson())
-        return executeRaw(builder, token)
+        val status = executeRaw(builder, token)
+        if (status == 401 && auth.refresh()) {
+            val fresh = auth.ensureValidToken() ?: return false
+            return executeRaw(builder, fresh) in 200..299
+        }
+        return status in 200..299
     }
 
     private suspend fun post(
         path: String,
         body: String?,
     ): Boolean {
+        if (clock.epochMillis() < rateLimitUntilEpochMs) return false
         val token = auth.ensureValidToken() ?: return false
         val builder =
             Request
                 .Builder()
                 .url("$baseUrl$path")
                 .post((body ?: "").toRequestBodyJson())
-        return executeRaw(builder, token)
+        val status = executeRaw(builder, token)
+        if (status == 401 && auth.refresh()) {
+            val fresh = auth.ensureValidToken() ?: return false
+            return executeRaw(builder, fresh) in 200..299
+        }
+        return status in 200..299
     }
 
     private fun buildGet(path: String) = Request.Builder().url("$baseUrl$path").get()
 
-    private fun execute(
+    private suspend fun execute(
         request: Request,
         token: String,
-    ): JsonObject? {
-        val authed = request.newBuilder().header("Authorization", "Bearer $token").build()
-        http.newCall(authed).execute().use { resp ->
-            return when {
-                resp.code == 204 -> null
-                resp.code == 429 -> null
-                resp.isSuccessful -> {
-                    val body = resp.body?.string().orEmpty()
-                    if (body.isBlank()) null else json.parseToJsonElement(body).jsonObject
+    ): Pair<Int, JsonObject?> =
+        withContext(Dispatchers.IO) {
+            val authed = request.newBuilder().header("Authorization", "Bearer $token").build()
+            http.newCall(authed).execute().use { resp ->
+                when {
+                    resp.code == 204 -> resp.code to null
+                    resp.code == 429 -> {
+                        val retrySec = resp.header("Retry-After")?.toLongOrNull() ?: 10L
+                        rateLimitUntilEpochMs = clock.epochMillis() + (retrySec + 1L) * 1000L
+                        onRateLimit()
+                        resp.code to null
+                    }
+                    resp.isSuccessful -> {
+                        val body = resp.body?.string().orEmpty()
+                        val parsed = if (body.isBlank()) null else json.parseToJsonElement(body).jsonObject
+                        resp.code to parsed
+                    }
+                    else -> resp.code to null
                 }
-                else -> null
             }
         }
-    }
 
-    private fun executeRaw(
+    private suspend fun executeRaw(
         builder: Request.Builder,
         token: String,
-    ): Boolean {
-        http.newCall(builder.header("Authorization", "Bearer $token").build()).execute().use {
-            return it.code in 200..299
+    ): Int =
+        withContext(Dispatchers.IO) {
+            http.newCall(builder.header("Authorization", "Bearer $token").build()).execute().use { resp ->
+                if (resp.code == 429) {
+                    val retrySec = resp.header("Retry-After")?.toLongOrNull() ?: 10L
+                    rateLimitUntilEpochMs = clock.epochMillis() + (retrySec + 1L) * 1000L
+                    onRateLimit()
+                }
+                resp.code
+            }
         }
-    }
 
     private fun String.toRequestBodyJson(): okhttp3.RequestBody = this.toRequestBody("application/json".toMediaType())
 }

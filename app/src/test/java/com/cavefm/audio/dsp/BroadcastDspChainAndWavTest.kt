@@ -5,29 +5,50 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 class BroadcastDspChainAndWavTest {
-    private fun testSignal(n: Int = 4800) =
-        FloatArray(n) { (sin(2 * 3.14159 * 440 * it / 24000) * 0.4 + (Random(it).nextFloat() * 2 - 1) * 0.05f).toFloat() }
+    private fun testSignal(
+        fs: Int = 24000,
+        n: Int = 4800,
+    ) = FloatArray(n) { (sin(2 * PI * 440.0 * it / fs) * 0.4 + (Random(it).nextFloat() * 2 - 1) * 0.05f).toFloat() }
 
     @Test
-    fun allSixPresetsProduceFiniteNonClippingOutput() {
-        val input = testSignal()
-        // 48 kHz keeps PIRATE_GRITTY's 13.5 kHz low-pass below Nyquist (stable biquad).
-        FxPreset.entries.forEach { preset ->
-            val out = BroadcastDspChain.process(input, 48000, preset)
-            assertEquals("Frame count changed for $preset", input.size, out.size)
-            assertTrue("$preset produced NaN/Inf", out.all { it.isFinite() })
-            assertTrue("$preset clipped above full scale", out.all { abs(it) <= 1.0f })
+    fun allSixPresetsProduceFiniteNonClippingOutputAt24kHzAnd48kHz() {
+        listOf(24000, 48000).forEach { fs ->
+            val input = testSignal(fs, fs / 4)
+            FxPreset.entries.forEach { preset ->
+                val out = BroadcastDspChain.process(input, fs, preset)
+                assertEquals("Frame count changed for $preset@$fs", input.size, out.size)
+                assertTrue("$preset@$fs produced NaN/Inf", out.all { it.isFinite() })
+                assertTrue("$preset@$fs exceeded -1.5 dBFS ceiling", out.all { abs(it) <= 0.842f })
+                val rmsDb = 20 * log10(max(rms(out, 0), 1e-12))
+                assertTrue("$preset@$fs output too quiet: ${rmsDb}dB", rmsDb > -25.0)
+            }
         }
     }
 
     @Test
-    fun proceduralSfxAreNonSilentAndBounded() {
+    fun fmBroadcastProcesses20SecondsAt24kHzFast() {
+        val fs = 24000
+        val input = testSignal(fs, fs * 20)
+        // Warm up JIT once, then time.
+        BroadcastDspChain.process(testSignal(fs, 2400), fs, FxPreset.FM_BROADCAST)
+        val t0 = System.nanoTime()
+        val out = BroadcastDspChain.process(input, fs, FxPreset.FM_BROADCAST)
+        val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
+        assertEquals(input.size, out.size)
+        assertTrue("20s DSP took ${elapsedMs}ms (>500ms budget)", elapsedMs < 500)
+    }
+
+    @Test
+    fun proceduralSfxAreNonSilentBoundedAndCleanlyFaded() {
         val fs = 24000
         val click = ProceduralSfxSynth.generateStaticClick(fs)
         val sweep = ProceduralSfxSynth.generateTuningSweep(fs)
@@ -36,6 +57,8 @@ class BroadcastDspChainAndWavTest {
             assertTrue("$name silent", sfx.any { abs(it) > 0.01f })
             assertTrue("$name out of bounds", sfx.all { abs(it) <= 1.0f })
             assertTrue("$name not finite", sfx.all { it.isFinite() })
+            val tailRmsDb = 20 * log10(max(rms(sfx, sfx.size - (fs / 200)), 1e-12))
+            assertTrue("$name tail click ($tailRmsDb dB)", tailRmsDb < -25.0)
         }
         assertEquals((0.28 * fs).toInt(), click.size)
         assertEquals((0.55 * fs).toInt(), sweep.size)
@@ -69,12 +92,11 @@ class BroadcastDspChainAndWavTest {
         val loudVoice = FloatArray(fs) { 0.1f }
         val silentMix = BroadcastDspChain.mixWithBed(silentVoice, bed, fs, -18f)
         val loudMix = BroadcastDspChain.mixWithBed(loudVoice, bed, fs, -18f)
-        // Measure after the 0.6s bed fade-in, during sustained voice.
         val from = (0.7 * fs).toInt()
         val silentDuring = rms(silentMix, from)
         val loudDuring = rms(loudMix, from)
         assertTrue("Bed not ducked under voice: silent=$silentDuring loud=$loudDuring", loudDuring < silentDuring)
-        assertTrue(loudMix.all { it.isFinite() })
+        assertTrue(loudMix.all { it.isFinite() && abs(it) <= 0.842f })
     }
 
     private fun rms(
@@ -87,6 +109,6 @@ class BroadcastDspChainAndWavTest {
             sum += x[i].toDouble() * x[i]
             count++
         }
-        return kotlin.math.sqrt(sum / max(count, 1))
+        return sqrt(sum / max(count, 1))
     }
 }

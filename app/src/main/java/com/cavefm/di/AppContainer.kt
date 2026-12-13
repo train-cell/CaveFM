@@ -4,21 +4,27 @@ import android.content.Context
 import androidx.room.Room
 import com.cavefm.audio.playback.AndroidAudioPlayer
 import com.cavefm.audio.playback.MusicControl
+import com.cavefm.brain.GeminiKeyVerifier
 import com.cavefm.brain.GeminiLlmClient
 import com.cavefm.brain.GeminiRouter
 import com.cavefm.brain.GeminiTtsClient
 import com.cavefm.brain.KeySlot
+import com.cavefm.brain.KeyVerifyResult
 import com.cavefm.brain.PromptBuilder
 import com.cavefm.brain.ScriptGenerator
+import com.cavefm.core.RedactedLogger
+import com.cavefm.core.SecretRedactor
 import com.cavefm.core.SecureStorage
 import com.cavefm.core.SharedPreferencesStore
 import com.cavefm.core.SystemTimeProvider
 import com.cavefm.core.TimeProvider
 import com.cavefm.data.db.CaveFmDatabase
 import com.cavefm.data.db.ShoutoutEntity
+import com.cavefm.data.db.TelemetrySampleEntity
 import com.cavefm.data.repo.PersonaRepository
 import com.cavefm.data.repo.SettingsRepository
 import com.cavefm.domain.model.ShoutoutItem
+import com.cavefm.domain.model.StationAlert
 import com.cavefm.music.SpotifyApiClient
 import com.cavefm.music.SpotifyAuthManager
 import com.cavefm.radio.AssetFactory
@@ -29,9 +35,15 @@ import com.cavefm.radio.MusicSource
 import com.cavefm.radio.PersonaSource
 import com.cavefm.radio.RadioDirector
 import com.cavefm.radio.ShoutoutSource
+import com.cavefm.telemetry.DeviceHealthProbe
+import com.cavefm.telemetry.TelemetryCollector
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -55,6 +67,8 @@ class AppContainer(
             .build()
 
     val secureStorage: SecureStorage = SecureStorage.fromContext(context)
+    val redactor = SecretRedactor()
+    val logger = RedactedLogger(redactor)
     val settingsRepo: SettingsRepository =
         SettingsRepository(
             SharedPreferencesStore(
@@ -67,6 +81,8 @@ class AppContainer(
             .setJournalMode(androidx.room.RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
             .build()
     val personaRepo = PersonaRepository(db.personaDao())
+
+    private val breaksCacheDir = File(context.cacheDir, "breaks")
 
     private fun keySlots(): List<KeySlot> = secureStorage.geminiApiKeys().mapIndexed { i, key -> KeySlot("key_$i", key) }
 
@@ -82,10 +98,22 @@ class AppContainer(
     var scriptGenerator: ScriptGenerator = ScriptGenerator(GeminiLlmClient(http), router, prompts, clock)
         private set
     val ttsClient = GeminiTtsClient(http)
-    val breakFactory = LiveBreakFactory(scriptGenerator, router, ttsClient, File(context.cacheDir, "breaks"), clock)
+    val keyVerifier = GeminiKeyVerifier(http)
+    val telemetry = TelemetryCollector()
+    val deviceProbe = DeviceHealthProbe(context, clock)
+    val breakFactory = LiveBreakFactory(scriptGenerator, router, ttsClient, breaksCacheDir, clock, telemetry)
 
-    /** Rebuilds router + script generator after BYOK keys change. */
+    private val _activeAlerts = MutableStateFlow<List<StationAlert>>(emptyList())
+    val activeAlerts: StateFlow<List<StationAlert>> = _activeAlerts.asStateFlow()
+
+    /** Syncs every stored secret into [redactor] so logs/exports never leak them. */
+    fun syncRedactorSecrets() {
+        secureStorage.allSecrets().forEach { redactor.register(it) }
+    }
+
+    /** Rebuilds router + script generator after BYOK keys or model cascades change. */
     fun refreshKeys() {
+        syncRedactorSecrets()
         router =
             GeminiRouter(
                 keySlots(),
@@ -95,10 +123,17 @@ class AppContainer(
             )
         scriptGenerator = ScriptGenerator(GeminiLlmClient(http), router, prompts, clock)
         breakFactory.refresh(scriptGenerator, router)
+        telemetry.updateKeyMetrics(router.metrics())
+    }
+
+    suspend fun verifyGeminiKeys(): List<KeyVerifyResult> {
+        val s = settingsRepo.settings.value
+        val configured = (s.llmModels + s.ttsModels).distinct()
+        return keyVerifier.verifyKeys(keySlots(), configured)
     }
 
     val spotifyAuth = SpotifyAuthManager(http, secureStorage, clock)
-    val spotifyApi = SpotifyApiClient(http, spotifyAuth)
+    val spotifyApi = SpotifyApiClient(http, spotifyAuth, clock = clock)
     private val musicSource =
         object : MusicSource {
             override suspend fun state() = spotifyApi.state()
@@ -119,10 +154,33 @@ class AppContainer(
         }
 
     val contextEngine = ContextEngine(http, settingsRepo, db.usedHeadlineDao(), clock)
+
+    val shoutoutSource =
+        object : ShoutoutSource {
+            override suspend fun pending() =
+                db
+                    .shoutoutDao()
+                    .observePending()
+                    .first()
+                    .map { it.toItem() }
+
+            override suspend fun insert(item: ShoutoutItem) {
+                db.shoutoutDao().insert(
+                    ShoutoutEntity(
+                        createdAtEpochMs = item.createdAtEpochMs,
+                        sender = item.sender,
+                        message = item.message,
+                        requestedTrackUri = item.requestedTrackUri,
+                    ),
+                )
+            }
+
+            override suspend fun consume(id: Long) = db.shoutoutDao().markConsumed(id)
+        }
     val player =
         AndroidAudioPlayer.fromContext(
             context,
-            settingsRepo.settings.value.audio.duckMode,
+            { settingsRepo.settings.value.audio.duckMode },
             musicControl,
         )
     val assetFactory =
@@ -147,26 +205,59 @@ class AppContainer(
             context = contextEngine,
             breaks = breakFactory,
             fallbacks = AssetFallbackSource(File(context.filesDir, "assets/fallback")),
-            shoutouts =
-                object : ShoutoutSource {
-                    override suspend fun pending() =
-                        db
-                            .shoutoutDao()
-                            .observePending()
-                            .first()
-                            .map { it.toItem() }
-
-                    override suspend fun consume(id: Long) = db.shoutoutDao().markConsumed(id)
-                },
+            shoutouts = shoutoutSource,
             logDao = db.broadcastLogDao(),
             player = player,
             settingsRepo = settingsRepo,
             clock = clock,
             scope = appScope,
+            telemetry = telemetry,
+            breaksCacheDir = breaksCacheDir,
         )
 
     init {
+        syncRedactorSecrets()
         appScope.launch { personaRepo.seedDefaultsIfEmpty() }
+        appScope.launch {
+            var lastPersistMs = 0L
+            while (true) {
+                deviceProbe.poll()
+                val health = deviceProbe.health.value
+                telemetry.updateDevice(health)
+                telemetry.updateKeyMetrics(router.metrics())
+                refreshActiveAlerts(health)
+                val now = clock.epochMillis()
+                if (now - lastPersistMs >= TELEMETRY_PERSIST_MS) {
+                    lastPersistMs = now
+                    runCatching {
+                        db.telemetrySampleDao().insert(
+                            TelemetrySampleEntity(
+                                sampledAtEpochMs = now,
+                                batteryPct = health.batteryPct,
+                                batteryTempC = health.batteryTempC,
+                                diskFreeMb = health.diskFreeMb,
+                                memoryRssMb = health.memoryRssMb,
+                                pregenP95Ms = telemetry.snapshot.value.totalPregen.p95,
+                            ),
+                        )
+                        db.telemetrySampleDao().pruneOlderThan(now - RETENTION_30_DAYS_MS)
+                    }
+                }
+                delay(DEVICE_POLL_MS)
+            }
+        }
+    }
+
+    private fun refreshActiveAlerts(health: com.cavefm.domain.model.DeviceHealth) {
+        val alerts =
+            buildList {
+                if (deviceProbe.isThermalActive()) add(StationAlert.ThermalWarning(health.batteryTempC))
+                if (deviceProbe.isDiskLowActive()) add(StationAlert.DiskLow(health.diskFreeMb))
+                router.alerts.filterIsInstance<GeminiRouter.StationAlertEvent.KeyInvalid>().forEach {
+                    add(StationAlert.KeyInvalid(it.keyId))
+                }
+            }
+        _activeAlerts.value = alerts
     }
 
     private fun ShoutoutEntity.toItem() =
@@ -178,4 +269,10 @@ class AppContainer(
             createdAtEpochMs = createdAtEpochMs,
             consumed = consumed,
         )
+
+    companion object {
+        const val DEVICE_POLL_MS = 30_000L
+        private const val TELEMETRY_PERSIST_MS = 15 * 60 * 1000L
+        private const val RETENTION_30_DAYS_MS = 30L * 24 * 60 * 60 * 1000L
+    }
 }

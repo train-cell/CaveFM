@@ -79,11 +79,78 @@ class CaveFmDatabaseTest {
             assertEquals("Echo", recent.single().personaName)
             assertEquals("Kavinsky - Nightcall", recent.single().prevTrack)
 
-            // Prune everything older than 30 days from "now".
+            // Prune everything older than 30 days from "now": 31d row deleted, 29d row kept.
+            dao.insert(
+                BroadcastLogEntity(
+                    createdAtEpochMs = clock.epochMillis() + 2L * 24 * 60 * 60 * 1000,
+                    shiftId = "morning",
+                    personaName = "Static",
+                    segmentType = "STINGER",
+                    prevTrack = null,
+                    nextTrack = null,
+                    transcript = "Κρατάμε το νεότερο",
+                    avoidSummary = null,
+                    llmModel = "m",
+                    llmKeyId = "k",
+                    ttsModel = "t",
+                    ttsKeyId = "k",
+                    llmMs = 10,
+                    ttsMs = 20,
+                    dspMs = 5,
+                    durationSec = 3f,
+                    audioFilePath = null,
+                ),
+            )
             clock.advanceBy(31L * 24 * 60 * 60 * 1000)
-            val pruned = dao.pruneOlderThan(clock.epochMillis())
+            val cutoff = clock.epochMillis() - 30L * 24 * 60 * 60 * 1000
+            val pruned = dao.pruneOlderThan(cutoff)
             assertEquals(1, pruned)
-            assertEquals(0, dao.count())
+            assertEquals(1, dao.count())
+            db.close()
+        }
+
+    @Test
+    fun keyMetricsShoutoutsAndPersonasCrudPersistCleanly() =
+        runTest {
+            val db = buildDb()
+            // Key metrics upsert
+            val km = db.keyMetricDao()
+            km.upsert(KeyMetricEntity("key_0", "gemini-3.8-flash", successCount = 3))
+            km.upsert(KeyMetricEntity("key_0", "gemini-3.8-flash", successCount = 5, error429Rpm = 1))
+            val storedMetric = km.get("key_0", "gemini-3.8-flash")!!
+            assertEquals(5, storedMetric.successCount)
+            assertEquals(1, storedMetric.error429Rpm)
+
+            // Shoutout FIFO dequeue + consumed update
+            val so = db.shoutoutDao()
+            val id1 = so.insert(ShoutoutEntity(createdAtEpochMs = 100, sender = "A", message = "First", requestedTrackUri = null))
+            val id2 = so.insert(ShoutoutEntity(createdAtEpochMs = 200, sender = "B", message = "Second", requestedTrackUri = null))
+            assertEquals(listOf(id1, id2), so.observePending().first().map { it.id })
+            so.markConsumed(id1)
+            assertEquals(listOf(id2), so.observePending().first().map { it.id })
+
+            // Personas CRUD via PersonaRepository
+            val repo =
+                com.cavefm.data.repo
+                    .PersonaRepository(db.personaDao())
+            repo.seedDefaultsIfEmpty()
+            assertEquals(3, repo.observePersonas().first().size)
+            val customId =
+                repo.upsert(
+                    com.cavefm.domain.model.DjPersona(
+                        name = "Nyx",
+                        subtitle = "Custom",
+                        startHour = 1,
+                        endHour = 5,
+                        assignedPlaylistUri = "spotify:playlist:nyx",
+                    ),
+                )
+            val loaded = repo.getById(customId)!!
+            assertEquals("spotify:playlist:nyx", loaded.assignedPlaylistUri)
+            repo.upsert(loaded.copy(directorsNote = "Updated note"))
+            assertEquals("Updated note", repo.getById(customId)!!.directorsNote)
+            repo.delete(loaded)
+            assertEquals(3, repo.observePersonas().first().size)
             db.close()
         }
 

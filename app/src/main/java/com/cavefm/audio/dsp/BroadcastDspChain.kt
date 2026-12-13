@@ -33,9 +33,10 @@ object BroadcastDspChain {
                 out = BiquadFilter.peakingEq(sampleRate, 320.0, 1.4, -1.5).processBuffer(out)
                 out = BiquadFilter.peakingEq(sampleRate, 3800.0, 1.5, 2.4).processBuffer(out)
                 out = DynamicsProcessor.softClip(out, 1.3)
-                out = BiquadFilter.lowPass(sampleRate, 13500.0).processBuffer(out)
+                // Keep cutoff strictly below Nyquist at 24 kHz TTS output (10.5 kHz pirate FM roll-off).
+                out = BiquadFilter.lowPass(sampleRate, min(10500.0, sampleRate * 0.44)).processBuffer(out)
                 out = DynamicsProcessor.compress(out, sampleRate)
-                out = DynamicsProcessor.limit(out)
+                out = DynamicsProcessor.normalizeLoudness(out, sampleRate)
             }
             FxPreset.LATE_NIGHT_INTIMATE -> {
                 out = BiquadFilter.highPass(sampleRate, 75.0).processBuffer(out)

@@ -6,7 +6,10 @@ import com.cavefm.core.TimeProvider
 import com.cavefm.data.db.UsedHeadlineDao
 import com.cavefm.data.db.UsedHeadlineEntity
 import com.cavefm.data.repo.SettingsRepository
+import com.cavefm.domain.model.LanguageMode
 import com.cavefm.domain.model.SegmentType
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -36,7 +39,8 @@ class ContextEngine(
 
     fun timeLabel(): String {
         val now = localNow()
-        val day = GREEK_DAYS[now.dayOfWeek.value - 1]
+        val days = if (settings.language == LanguageMode.EN) ENGLISH_DAYS else GREEK_DAYS
+        val day = days[now.dayOfWeek.value - 1]
         return now.format(DateTimeFormatter.ofPattern("HH:mm")) + " $day"
     }
 
@@ -46,45 +50,52 @@ class ContextEngine(
         val url =
             "$weatherUrl?latitude=${s.lat}&longitude=${s.lon}" +
                 "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m"
-        val text =
-            runCatching {
-                http
-                    .newCall(
-                        okhttp3.Request
-                            .Builder()
-                            .url(url)
-                            .get()
-                            .build(),
-                    ).execute()
-                    .use { resp ->
-                        if (!resp.isSuccessful) return@use null
-                        val root = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
-                        val cur = root["current"]?.jsonObject
-                        val temp = cur?.get("temperature_2m")?.jsonPrimitive?.contentOrNull ?: "?"
-                        val code =
-                            cur
-                                ?.get("weather_code")
-                                ?.jsonPrimitive
-                                ?.contentOrNull
-                                ?.toIntOrNull() ?: 0
-                        "$temp°C ${wmoLabel(code)}"
-                    }
-            }.getOrNull() ?: "${s.city} — άγνωστος καιρός"
-        weatherCache = clock.epochMillis() to text
-        return text
+        val fetched =
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    http
+                        .newCall(
+                            okhttp3.Request
+                                .Builder()
+                                .url(url)
+                                .get()
+                                .build(),
+                        ).execute()
+                        .use { resp ->
+                            if (!resp.isSuccessful) return@use null
+                            val root = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
+                            val cur = root["current"]?.jsonObject
+                            val temp = cur?.get("temperature_2m")?.jsonPrimitive?.contentOrNull ?: "?"
+                            val code =
+                                cur
+                                    ?.get("weather_code")
+                                    ?.jsonPrimitive
+                                    ?.contentOrNull
+                                    ?.toIntOrNull() ?: 0
+                            "$temp°C ${wmoLabel(code, s.language)}"
+                        }
+                }.getOrNull()
+            }
+        if (fetched != null) {
+            weatherCache = clock.epochMillis() to fetched
+            return fetched
+        }
+        return weatherCache?.second
+            ?: if (s.language == LanguageMode.EN) "${s.city} — weather unavailable" else "${s.city} — άγνωστος καιρός"
     }
 
     suspend fun headlines(): List<String> {
         newsCache?.let { (at, v) -> if (clock.epochMillis() - at < CACHE_MS) return v }
-        val fetched = settings.rssFeeds.flatMap { fetchFeed(it) }
+        val fetched = withContext(Dispatchers.IO) { settings.rssFeeds.flatMap { fetchFeed(it) } }
         val fresh = fetched.filterNot { usedHeadlines.exists(hashOf(it)) }
         val result = fresh.take(3)
-        newsCache = clock.epochMillis() to result
+        if (fetched.isNotEmpty()) newsCache = clock.epochMillis() to result
         return result
     }
 
     override suspend fun markHeadlineUsed(title: String) {
         usedHeadlines.insert(UsedHeadlineEntity(hashOf(title), title, clock.epochMillis()))
+        newsCache = newsCache?.let { (at, list) -> at to list.filterNot { it == title } }
     }
 
     override suspend fun freshHeadline(): String? = headlines().firstOrNull()
@@ -165,11 +176,17 @@ class ContextEngine(
     companion object {
         const val CACHE_MS = 30 * 60 * 1000L
         private val GREEK_DAYS = listOf("Δευτέρα", "Τρίτη", "Τετάρτη", "Πέμπτη", "Παρασκευή", "Σάββατο", "Κυριακή")
+        private val ENGLISH_DAYS = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
-        fun wmoLabel(code: Int): String =
+        fun wmoLabel(
+            code: Int,
+            language: LanguageMode = LanguageMode.EL,
+        ): String = if (language == LanguageMode.EN) wmoEnglish(code) else wmoGreek(code)
+
+        private fun wmoGreek(code: Int): String =
             when (code) {
-                0 -> "άστραπτος"
-                1, 2 -> "αιθριός"
+                0 -> "αίθριος"
+                1, 2 -> "σχεδόν αίθριος"
                 3 -> "συννεφιά"
                 45, 48 -> "ομίχλη"
                 51, 53, 55 -> "ψιχάλισμα"
@@ -178,11 +195,30 @@ class ContextEngine(
                 66, 67 -> "παγωμένη βροχή"
                 71, 73, 75 -> "χιόνι"
                 77 -> "χαλάζι"
-                80, 81, 82 -> "βροχοπτωση"
-                85, 86 -> "χιονοπτωση"
+                80, 81, 82 -> "βροχόπτωση"
+                85, 86 -> "χιονόπτωση"
                 95 -> "καταιγίδα"
                 96, 99 -> "καταιγίδα με χάλαζα"
                 else -> "μεταβλητός καιρός"
+            }
+
+        private fun wmoEnglish(code: Int): String =
+            when (code) {
+                0 -> "clear sky"
+                1, 2 -> "partly cloudy"
+                3 -> "overcast"
+                45, 48 -> "fog"
+                51, 53, 55 -> "drizzle"
+                56, 57 -> "freezing drizzle"
+                61, 63, 65 -> "rain"
+                66, 67 -> "freezing rain"
+                71, 73, 75 -> "snow"
+                77 -> "hail"
+                80, 81, 82 -> "rain showers"
+                85, 86 -> "snow showers"
+                95 -> "thunderstorm"
+                96, 99 -> "thunderstorm with hail"
+                else -> "changeable weather"
             }
     }
 }

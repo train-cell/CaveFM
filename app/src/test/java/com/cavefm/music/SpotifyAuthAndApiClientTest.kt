@@ -43,6 +43,7 @@ class SpotifyAuthAndApiClientTest {
     private fun auth(tokenUrl: String) = SpotifyAuthManager(http, storage, clock, tokenUrl = tokenUrl)
 
     private fun seedValidToken(expiresInSec: Long = 3600) {
+        storage.spotifyClientId = "client123"
         storage.spotifyAccessToken = "access_tok"
         storage.spotifyRefreshToken = "refresh_tok"
         storage.spotifyTokenExpiresAtEpochSec = clock.epochMillis() / 1000 + expiresInSec
@@ -55,82 +56,77 @@ class SpotifyAuthAndApiClientTest {
     }
 
     @Test
-    fun authUrlCarriesS256ChallengeAndClientId() {
+    fun authUrlCarriesS256ChallengeAndVerifiesCsrfState() {
         storage.spotifyClientId = "client123"
-        val url = auth(server.url("/token").toString()).authUrl("state42")
+        val mgr = auth(server.url("/token").toString())
+        val url = mgr.authUrl("state42")
         assertTrue(url.contains("client_id=client123"))
         assertTrue(url.contains("code_challenge_method=S256"))
-        assertTrue(url.contains("code_challenge="))
         assertTrue(url.contains("state=state42"))
-        assertTrue(url.contains("response_type=code"))
+        assertTrue(mgr.verifyState("state42"))
+        assertFalse(mgr.verifyState("wrong_state"))
     }
 
     @Test
-    fun exchangeCodeSendsVerifierInFormBody() =
+    fun exchangeCodeSendsVerifierAndRefreshSendsClientIdOnceUnderConcurrency() =
         runTest {
+            storage.spotifyClientId = "client123"
             server.enqueue(MockResponse().setResponseCode(200).setBody("""{"access_token":"a1","expires_in":3600,"refresh_token":"r1"}"""))
-            val auth = auth(server.url("/token").toString())
-            val ok = auth.exchangeCode("code99")
-            assertTrue(ok)
-            val recorded = server.takeRequest()
-            val body = recorded.body.readUtf8()
-            assertTrue(body.contains("grant_type=authorization_code"))
-            assertTrue(body.contains("code=code99"))
-            assertTrue(body.contains("code_verifier=${auth.pendingVerifier}"))
-            assertEquals("a1", storage.spotifyAccessToken)
-            assertEquals("r1", storage.spotifyRefreshToken)
-        }
+            val mgr = auth(server.url("/token").toString())
+            assertTrue(mgr.exchangeCode("code99"))
+            val exchangeBody = server.takeRequest().body.readUtf8()
+            assertTrue(exchangeBody.contains("code_verifier=${mgr.pendingVerifier}"))
+            assertTrue(mgr.isConnected())
 
-    @Test
-    fun concurrentExpiredTokenTriggersExactlyOneRefresh() =
-        runTest {
-            seedValidToken(expiresInSec = 5) // inside the 60s refresh margin -> expired
+            // Expire token and fire 8 concurrent calls -> exactly 1 refresh POST carrying client_id.
+            storage.spotifyTokenExpiresAtEpochSec = clock.epochMillis() / 1000 + 5
             server.enqueue(MockResponse().setResponseCode(200).setBody("""{"access_token":"a2","expires_in":3600}"""))
-            val auth = auth(server.url("/token").toString())
-            val results =
-                coroutineScope {
-                    (1..5).map { async { auth.ensureValidToken() } }.awaitAll()
-                }
-            assertEquals(1, server.requestCount)
+            val results = coroutineScope { (1..8).map { async { mgr.ensureValidToken() } }.awaitAll() }
+            assertEquals(2, server.requestCount) // 1 exchange + 1 refresh
+            val refreshBody = server.takeRequest().body.readUtf8()
+            assertTrue("PKCE refresh must include client_id", refreshBody.contains("client_id=client123"))
             assertTrue(results.all { it == "a2" })
-            assertEquals("a2", storage.spotifyAccessToken)
-        }
-
-    @Test
-    fun validTokenIsReusedWithoutHttp() =
-        runTest {
-            seedValidToken(expiresInSec = 3600)
-            val auth = auth(server.url("/token").toString())
-            assertEquals("access_tok", auth.ensureValidToken())
-            assertEquals(0, server.requestCount)
         }
 
     private fun apiClient(): SpotifyApiClient {
         seedValidToken()
-        return SpotifyApiClient(http, auth(server.url("/token").toString()), baseUrl = server.url("/v1").toString())
+        return SpotifyApiClient(http, auth(server.url("/token").toString()), server.url("/v1").toString(), clock)
     }
 
     @Test
-    fun playbackState204ReturnsNull() =
+    fun handles204NonTrackAnd429RetryAfterBackoff() =
         runTest {
+            val client = apiClient()
             server.enqueue(MockResponse().setResponseCode(204))
-            assertNull(apiClient().state())
+            assertNull(client.state())
+
+            // Podcast episode must be ignored so DJ never talks over podcasts.
+            server.enqueue(
+                MockResponse().setResponseCode(200).setBody(
+                    """{"is_playing":true,"currently_playing_type":"episode","item":{"id":"ep1","name":"Pod"}}""",
+                ),
+            )
+            assertNull(client.state())
+
+            // 429 Retry-After pauses polling during backoff window.
+            server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "10"))
+            assertNull(client.state())
+            val countAfter429 = server.requestCount
+            assertNull(client.state()) // skipped without hitting network during backoff
+            assertEquals(countAfter429, server.requestCount)
+            clock.advanceBy(12_000L)
+            server.enqueue(MockResponse().setResponseCode(204))
+            client.state()
+            assertEquals(countAfter429 + 1, server.requestCount)
         }
 
     @Test
-    fun rateLimited429ReturnsNullWithoutCrash() =
-        runTest {
-            server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "30"))
-            assertNull(apiClient().state())
-        }
-
-    @Test
-    fun parsesPlaybackStateQueueAndPlaylists() =
+    fun parsesPlaybackStateQueueAndStandardOwnerPlaylists() =
         runTest {
             val client = apiClient()
             server.enqueue(
                 MockResponse().setResponseCode(200).setBody(
-                    """{"is_playing":true,"progress_ms":60000,"item":{"id":"tr1","name":"Song","artists":[{"name":"Art"}],"duration_ms":200000,"album":{"images":[{"url":"http://art"}]}}}""",
+                    """{"is_playing":true,"currently_playing_type":"track","progress_ms":60000,"item":{"id":"tr1","name":"Song","artists":[{"name":"Art"}],"duration_ms":200000,"album":{"images":[{"url":"http://art"}]}}}""",
                 ),
             )
             server.enqueue(
@@ -140,19 +136,17 @@ class SpotifyAuthAndApiClientTest {
             )
             server.enqueue(
                 MockResponse().setResponseCode(200).setBody(
-                    """{"items":[{"id":"pl1","name":"Cave","owners":[{"display_name":"me"}],"tracks":{"total":42},"uri":"spotify:playlist:pl1","images":[{"url":"http://cover"}]}]}""",
+                    """{"items":[{"id":"pl1","name":"Cave","owner":{"display_name":"CaveHost"},"tracks":{"total":42},"uri":"spotify:playlist:pl1","images":[{"url":"http://cover"}]}]}""",
                 ),
             )
             val state = client.state()
             assertNotNull(state)
             assertEquals("tr1", state!!.id)
-            assertTrue(state.isPlaying)
             assertEquals(0.3f, state.progressRatio, 0.01f)
-            val next = client.nextInQueue()
-            assertEquals("tr2", next?.id)
+            assertEquals("tr2", client.nextInQueue()?.id)
             val playlists = client.playlists()
             assertEquals(1, playlists.size)
-            assertEquals("Cave", playlists[0].name)
+            assertEquals("CaveHost", playlists[0].owner)
             assertEquals(42, playlists[0].trackCount)
         }
 

@@ -14,7 +14,11 @@ interface AudioPlayer {
     suspend fun play(
         pcm: FloatArray,
         sampleRate: Int,
+        requiresPause: Boolean = false,
     ): PlaybackResult
+
+    /** Immediately interrupts any active playback (e.g. BT disconnect / Becoming Noisy). */
+    fun stopActive() {}
 
     val rmsLevel: Flow<Float>
 }

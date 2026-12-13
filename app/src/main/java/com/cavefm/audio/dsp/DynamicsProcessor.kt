@@ -31,8 +31,13 @@ object DynamicsProcessor {
             val coeff = if (absX > env) attackCoeff else releaseCoeff
             env = coeff * env + (1 - coeff) * absX
             val envDb = 20 * ln(max(env, EPS)) / ln(10.0)
-            val gainDb = if (envDb > thresholdDb) thresholdDb + (envDb - thresholdDb) / ratio else 0.0
-            val gain = 10.0.pow((gainDb + makeupDb) / 20.0)
+            val gainReductionDb =
+                if (envDb > thresholdDb) {
+                    (thresholdDb - envDb) * (1.0 - 1.0 / ratio)
+                } else {
+                    0.0
+                }
+            val gain = 10.0.pow((gainReductionDb + makeupDb) / 20.0)
             out[i] = (x * gain).toFloat()
         }
         return out

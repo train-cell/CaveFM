@@ -41,12 +41,18 @@ class BiquadFilter(
     companion object {
         private const val DEFAULT_Q = 0.7071
 
+        /** Clamps cutoff strictly below Nyquist so IIR poles stay inside the unit circle. */
+        private fun safeFreq(
+            sampleRate: Int,
+            freqHz: Double,
+        ): Double = freqHz.coerceIn(1.0, sampleRate * 0.45)
+
         fun highPass(
             sampleRate: Int,
             freqHz: Double,
             q: Double = DEFAULT_Q,
         ): BiquadFilter {
-            val w0 = 2 * PI * freqHz / sampleRate
+            val w0 = 2 * PI * safeFreq(sampleRate, freqHz) / sampleRate
             val alpha = sin(w0) / (2 * q)
             val cosw = cos(w0)
             val b0 = (1 + cosw) / 2
@@ -63,7 +69,7 @@ class BiquadFilter(
             freqHz: Double,
             q: Double = DEFAULT_Q,
         ): BiquadFilter {
-            val w0 = 2 * PI * freqHz / sampleRate
+            val w0 = 2 * PI * safeFreq(sampleRate, freqHz) / sampleRate
             val alpha = sin(w0) / (2 * q)
             val cosw = cos(w0)
             val b0 = (1 - cosw) / 2
@@ -81,7 +87,7 @@ class BiquadFilter(
             q: Double,
             gainDb: Double,
         ): BiquadFilter {
-            val w0 = 2 * PI * freqHz / sampleRate
+            val w0 = 2 * PI * safeFreq(sampleRate, freqHz) / sampleRate
             val alpha = sin(w0) / (2 * q)
             val cosw = cos(w0)
             val a = 10.0.pow(gainDb / 40.0)

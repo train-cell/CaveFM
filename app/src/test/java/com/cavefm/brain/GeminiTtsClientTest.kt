@@ -59,16 +59,17 @@ class GeminiTtsClientTest {
         }
 
     @Test
-    fun twoSpeakerPayloadUsesMultiSpeakerConfig() =
+    fun twoSpeakerPayloadUsesOfficialSpeakerVoiceConfigSchema() =
         runTest {
             enqueue(l16Response(shortArrayOf(0, 1)))
             client.synthesize("k", "tts-model", "note", "DJ: hi\nCALLER: yo", "Enceladus", callerVoice = "Kore")
             val body = server.takeRequest().body.readUtf8()
             assertTrue(body.contains("multiSpeakerVoiceConfig"))
-            assertTrue(body.contains("\"DJ\""))
-            assertTrue(body.contains("\"CALLER\""))
-            assertTrue(body.contains("Enceladus"))
-            assertTrue(body.contains("Kore"))
+            assertTrue(body.contains("speakerVoiceConfigs"))
+            assertTrue(body.contains("\"speaker\":\"DJ\""))
+            assertTrue(body.contains("\"speaker\":\"CALLER\""))
+            assertTrue(body.contains("\"voiceConfig\":{\"prebuiltVoiceConfig\":{\"voiceName\":\"Enceladus\"}}"))
+            assertTrue(body.contains("\"voiceConfig\":{\"prebuiltVoiceConfig\":{\"voiceName\":\"Kore\"}}"))
         }
 
     @Test
@@ -89,5 +90,13 @@ class GeminiTtsClientTest {
             val audio = client.synthesize("k", "tts-model", "", "s", "Charon")
             assertEquals(16000, audio.sampleRate)
             assertEquals(8, audio.samples.size)
+        }
+
+    @Test
+    fun missingAudioPartThrowsTypedDecodeException() =
+        runTest {
+            enqueue("""{"candidates":[{"content":{"parts":[{"text":"oops"}]}}]}""")
+            val res = runCatching { client.synthesize("k", "tts-model", "", "s", "Charon") }
+            assertTrue("Expected TtsDecodeException", res.exceptionOrNull() is TtsDecodeException)
         }
 }

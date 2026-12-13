@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import androidx.core.content.edit
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -122,9 +123,9 @@ class SharedPreferencesStore(
     override fun putString(
         key: String,
         value: String,
-    ) = prefs.edit().putString(key, value).apply()
+    ) = prefs.edit { putString(key, value) }
 
-    override fun remove(key: String) = prefs.edit().remove(key).apply()
+    override fun remove(key: String) = prefs.edit { remove(key) }
 }
 
 /**

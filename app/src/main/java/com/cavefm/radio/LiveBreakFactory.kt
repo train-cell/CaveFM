@@ -1,6 +1,8 @@
 package com.cavefm.radio
 
 import com.cavefm.audio.dsp.BroadcastDspChain
+import com.cavefm.audio.dsp.DynamicsProcessor
+import com.cavefm.audio.dsp.ProceduralSfxSynth
 import com.cavefm.audio.dsp.WavCodec
 import com.cavefm.brain.GeminiHttpError
 import com.cavefm.brain.GeminiRouter
@@ -11,6 +13,7 @@ import com.cavefm.core.TimeProvider
 import com.cavefm.domain.model.CALLER_VOICES
 import com.cavefm.domain.model.SegmentType
 import java.io.File
+import kotlin.math.pow
 
 /**
  * Production [BreakFactory]: ScriptGenerator -> Gemini TTS -> broadcast DSP ->
@@ -22,6 +25,7 @@ class LiveBreakFactory(
     private val tts: GeminiTtsClient,
     private val breaksDir: File,
     private val clock: TimeProvider,
+    private val telemetry: com.cavefm.radio.TelemetrySink? = null,
 ) : BreakFactory {
     fun refresh(
         scripts: ScriptGenerator,
@@ -38,9 +42,13 @@ class LiveBreakFactory(
                 ScriptRequest(request.persona, request.settings, request.context, request.twoSpeaker),
             )
         val llmMs = clock.epochMillis() - llmStart
+        telemetry?.recordLlm(llmMs)
+        repeat(script.repairs) { telemetry?.recordScriptRepair() }
 
         val ttsSel = router.selectTts()
         val ttsStart = clock.epochMillis()
+        val useTwoSpeaker = script.effectiveTwoSpeaker
+        val callerVoice = if (useTwoSpeaker) CALLER_VOICES.random() else null
         val audio =
             try {
                 tts.synthesize(
@@ -49,7 +57,7 @@ class LiveBreakFactory(
                     directorNote = request.persona.directorsNote,
                     script = script.text,
                     voiceName = request.persona.voiceName,
-                    callerVoice = if (request.twoSpeaker) CALLER_VOICES.first() else null,
+                    callerVoice = callerVoice,
                 )
             } catch (e: GeminiHttpError) {
                 router.recordError(ttsSel.key.keyId, ttsSel.model, e.code, e.body)
@@ -60,10 +68,21 @@ class LiveBreakFactory(
             }
         router.recordSuccess(ttsSel.key.keyId, ttsSel.model)
         val ttsMs = clock.epochMillis() - ttsStart
+        telemetry?.recordTts(ttsMs)
 
         val dspStart = clock.epochMillis()
-        val mastered = BroadcastDspChain.process(audio.samples, audio.sampleRate, request.persona.fxPreset)
+        var mastered = BroadcastDspChain.process(audio.samples, audio.sampleRate, request.persona.fxPreset)
+        val gainDb = request.settings.audio.voiceGainDb
+        if (gainDb != 0f) {
+            val gain = 10.0.pow(gainDb.toDouble() / 20.0).toFloat()
+            mastered = DynamicsProcessor.limit(FloatArray(mastered.size) { mastered[it] * gain })
+        }
+        if (request.settings.audio.prependStaticSfx && request.segment != SegmentType.OFFLINE_FALLBACK) {
+            val click = ProceduralSfxSynth.generateStaticClick(audio.sampleRate)
+            mastered = click + mastered
+        }
         val dspMs = clock.epochMillis() - dspStart
+        telemetry?.recordDsp(dspMs)
 
         breaksDir.mkdirs()
         val file = File(breaksDir, "break_${clock.epochMillis()}.wav")
@@ -74,7 +93,7 @@ class LiveBreakFactory(
             transcript = script.text,
             segmentType = request.context.segment,
             personaName = request.persona.name,
-            durationSec = audio.durationSec,
+            durationSec = mastered.size.toFloat() / audio.sampleRate,
             llmModel = script.llmModel,
             llmKeyId = script.llmKeyId,
             ttsModel = ttsSel.model,
@@ -82,6 +101,7 @@ class LiveBreakFactory(
             llmMs = llmMs,
             ttsMs = ttsMs,
             dspMs = dspMs,
+            avoidSummary = script.avoidSummary,
         )
     }
 }

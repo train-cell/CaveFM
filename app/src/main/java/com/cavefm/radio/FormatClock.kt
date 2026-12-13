@@ -69,20 +69,22 @@ object FormatClock {
     fun onSegmentAired(
         state: FormatClockState,
         segment: SegmentType,
+        nowEpochMs: Long = 0L,
         newBreakTarget: () -> Int,
     ): FormatClockState =
         when (segment) {
             SegmentType.PARODY_SKIT -> state.copy(tracksSinceSkit = 0)
             SegmentType.STINGER -> state.copy(tracksSinceStinger = 0)
-            SegmentType.TRACK_BRIDGE, SegmentType.CALLER_BIT, SegmentType.TIME_WEATHER,
-            SegmentType.NEWS_BULLETIN, SegmentType.LISTENER_SHOUTOUT,
-            ->
+            SegmentType.NEWS_BULLETIN ->
                 state.copy(
                     tracksSinceDjBreak = 0,
                     nextDjBreakTarget = newBreakTarget(),
                     liveBreaksAired = state.liveBreaksAired + 1,
+                    lastNewsBulletinEpochMs = nowEpochMs,
                 )
-            SegmentType.SHIFT_HANDOVER ->
+            SegmentType.TRACK_BRIDGE, SegmentType.CALLER_BIT, SegmentType.TIME_WEATHER,
+            SegmentType.LISTENER_SHOUTOUT, SegmentType.SHIFT_HANDOVER,
+            ->
                 state.copy(
                     tracksSinceDjBreak = 0,
                     nextDjBreakTarget = newBreakTarget(),

@@ -2,8 +2,10 @@ package com.cavefm.music
 
 import com.cavefm.core.SecureStorage
 import com.cavefm.core.TimeProvider
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -49,18 +51,30 @@ class SpotifyAuthManager(
 
     fun isConfigured(): Boolean = clientId.isNotBlank()
 
+    fun isConnected(): Boolean = storage.spotifyRefreshToken.isNotBlank() || storage.spotifyAccessToken.isNotBlank()
+
+    /** Stores the verifier and CSRF state so [authUrl] and redirect callback share them. */
+    var pendingVerifier: String = Pkce.newVerifier()
+        private set
+
+    var pendingState: String? = null
+        private set
+
     fun authUrl(
         state: String,
         redirectUri: String = REDIRECT_URI,
     ): String {
+        pendingState = state
         val challenge = Pkce.challengeFrom(pendingVerifier)
         return "$authorizeUrl?client_id=$clientId&response_type=code&redirect_uri=${enc(redirectUri)}" +
             "&scope=${enc(SCOPE)}&state=$state&code_challenge=$challenge&code_challenge_method=S256"
     }
 
-    /** Stores the verifier so [authUrl] and [exchangeCode] share it. */
-    var pendingVerifier: String = Pkce.newVerifier()
-        private set
+    /** Verifies OAuth CSRF state when a pending flow exists. */
+    fun verifyState(returnedState: String?): Boolean {
+        val expected = pendingState ?: return true
+        return returnedState == expected
+    }
 
     suspend fun exchangeCode(
         code: String,
@@ -91,36 +105,45 @@ class SpotifyAuthManager(
 
     suspend fun refresh(): Boolean = mutex.withLock { refreshLocked() }
 
-    private fun refreshLocked(): Boolean {
-        val form =
+    private suspend fun refreshLocked(): Boolean {
+        val builder =
             FormBody
                 .Builder()
                 .add("grant_type", "refresh_token")
                 .add("refresh_token", storage.spotifyRefreshToken)
-                .build()
-        return postToken(form)
+        if (clientId.isNotBlank()) builder.add("client_id", clientId)
+        return postToken(builder.build(), clearOnInvalidGrant = true)
     }
 
-    private fun postToken(form: okhttp3.RequestBody): Boolean {
-        val request =
-            okhttp3.Request
-                .Builder()
-                .url(tokenUrl)
-                .post(form)
-                .build()
-        http.newCall(request).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) return false
-            val root = json.parseToJsonElement(body).jsonObject
-            storage.spotifyAccessToken = root["access_token"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            val expiresIn = root["expires_in"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 3600
-            storage.spotifyTokenExpiresAtEpochSec = clock.epochMillis() / 1000 + expiresIn
-            root["refresh_token"]?.jsonPrimitive?.contentOrNull?.let {
-                if (it.isNotBlank()) storage.spotifyRefreshToken = it
+    private suspend fun postToken(
+        form: okhttp3.RequestBody,
+        clearOnInvalidGrant: Boolean = false,
+    ): Boolean =
+        withContext(Dispatchers.IO) {
+            val request =
+                okhttp3.Request
+                    .Builder()
+                    .url(tokenUrl)
+                    .post(form)
+                    .build()
+            http.newCall(request).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    if (clearOnInvalidGrant && resp.code == 400 && "invalid_grant" in body.lowercase()) {
+                        disconnect()
+                    }
+                    return@withContext false
+                }
+                val root = json.parseToJsonElement(body).jsonObject
+                storage.spotifyAccessToken = root["access_token"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val expiresIn = root["expires_in"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 3600
+                storage.spotifyTokenExpiresAtEpochSec = clock.epochMillis() / 1000 + expiresIn
+                root["refresh_token"]?.jsonPrimitive?.contentOrNull?.let {
+                    if (it.isNotBlank()) storage.spotifyRefreshToken = it
+                }
+                true
             }
-            return true
         }
-    }
 
     fun disconnect() {
         storage.spotifyAccessToken = ""

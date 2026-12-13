@@ -6,6 +6,7 @@ import com.cavefm.testutil.FakeClock
 import com.cavefm.testutil.TestFixtures
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -53,9 +54,9 @@ class ScriptGeneratorTest {
     }
 
     @Test
-    fun stripsMarkdownFencesAndQuotes() =
+    fun stripsMarkdownFencesLanguageTagsAndQuotes() =
         runTest {
-            val fake = FakeLlm(listOf("```\n\"Καλημέρα από το υπόγειο.\"```"))
+            val fake = FakeLlm(listOf("```text\n\"Καλημέρα από το υπόγειο.\"\n```"))
             val out = generatorWith(fake).generate(request())
             assertEquals("Καλημέρα από το υπόγειο.", out.text)
         }
@@ -67,29 +68,43 @@ class ScriptGeneratorTest {
             val out = generatorWith(fake).generate(request())
             assertTrue(out.text.contains("[sighs]"))
             assertTrue(out.text.contains("[chuckles]"))
-            assertTrue(!out.text.contains("[gasp]"))
-            assertTrue(!out.text.contains("[loud noise]"))
+            assertFalse(out.text.contains("[gasp]"))
+            assertFalse(out.text.contains("[loud noise]"))
         }
 
     @Test
-    fun trimsOverLengthAtSentenceBoundary() =
+    fun trimsOverLengthAtSentenceBoundaryWithoutExtraLlmCall() =
         runTest {
             val sentences = (1..12).joinToString(" ") { "Αυτή είναι η πρόταση $it που έχει μερικές λέξεις." }
             val fake = FakeLlm(listOf(sentences))
             val out = generatorWith(fake).generate(request())
             val words = out.text.split(Regex("\\s+")).filter { it.isNotBlank() }
+            assertEquals(1, fake.calls)
             assertTrue("Too many words: ${words.size}", words.size <= 65)
             assertTrue(out.text.trim().endsWith("."))
         }
 
     @Test
-    fun retriesOnceOnMalformedCallerBit() =
+    fun retriesOnceOnMalformedCallerBitAndDegradesSafelyIfStillMalformed() =
         runTest {
-            val fake = FakeLlm(listOf("Μόνο μία γραμμή χωρίς ομιλητή.", "DJ: Γεια σας.\nCALLER: Κώστας εδώ."))
-            val out = generatorWith(fake).generate(request(twoSpeaker = true))
+            val fakeOk = FakeLlm(listOf("Μόνο μία γραμμή χωρίς ομιλητή.", "DJ: Γεια σας.\nCALLER: Κώστας εδώ."))
+            val outOk = generatorWith(fakeOk).generate(request(twoSpeaker = true))
+            assertEquals(2, fakeOk.calls)
+            assertTrue(outOk.effectiveTwoSpeaker)
+            assertEquals(1, outOk.repairs)
+
+            val fakeDegrade = FakeLlm(listOf("Μία γραμμή.", "Πάλι χωρίς ομιλητές."))
+            val outDegrade = generatorWith(fakeDegrade).generate(request(twoSpeaker = true))
+            assertEquals(2, fakeDegrade.calls)
+            assertFalse("Must degrade to single speaker when CALLER: stays missing", outDegrade.effectiveTwoSpeaker)
+        }
+
+    @Test
+    fun emptyLlmOutputRetriesOnceAndThrowsTypedException() =
+        runTest {
+            val fake = FakeLlm(listOf("   ", "\n  "))
+            val res = runCatching { generatorWith(fake).generate(request()) }
             assertEquals(2, fake.calls)
-            assertTrue(out.text.contains("DJ:"))
-            assertTrue(out.text.contains("CALLER:"))
-            assertEquals(1, out.repairs)
+            assertTrue(res.exceptionOrNull() is ScriptGenerationException)
         }
 }

@@ -94,8 +94,9 @@ class AssetFactory(
         val file = fileFor(script) ?: error("unknown segment ${script.segmentType}")
         val persona = DefaultStationBible.defaultPersonas.firstOrNull { it.name == script.personaName }
         val voice = persona?.voiceName ?: DEFAULT_VOICE
+        val directorNote = persona?.directorsNote.orEmpty()
         val caller = script.callerVoiceName
-        val audio = tts.synthesize(apiKey(), ttsModel(), "", script.text, voice, caller)
+        val audio = tts.synthesize(apiKey(), ttsModel(), directorNote, script.text, voice, caller)
         var mastered = BroadcastDspChain.process(audio.samples, audio.sampleRate, script.fxPreset)
         if (script.segmentType == SegmentType.PARODY_SKIT) {
             mastered = BroadcastDspChain.mixWithBed(mastered, ambientBed(audio.sampleRate), audio.sampleRate)

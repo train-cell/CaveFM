@@ -38,7 +38,7 @@ class SettingsRepository(
                 json.decodeFromString(StationSettings.serializer(), payload)
             }.getOrNull() ?: return false
         _settings.value = parsed
-        store.putString(KEY_SETTINGS, payload)
+        store.putString(KEY_SETTINGS, json.encodeToString(StationSettings.serializer(), parsed))
         return true
     }
 

@@ -1,31 +1,56 @@
 package com.cavefm.service
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
-import android.media.MediaMetadata
-import android.media.session.MediaSession
-import android.media.session.PlaybackState
+import android.media.AudioManager
+import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import com.cavefm.CaveFmApp
 import com.cavefm.MainActivity
 import com.cavefm.R
 import com.cavefm.domain.model.DirectorPhase
+import com.cavefm.radio.DirectorState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
  * 24/7 Foreground Service: owns the Radio Director loop, holds a partial
- * wake lock while active, and drives the ON AIR notification + MediaSession.
+ * wake lock while active, stops playback on Bluetooth disconnect
+ * (`ACTION_AUDIO_BECOMING_NOISY`), and drives the persistent ON AIR
+ * notification without stealing Spotify's MediaSession transport focus.
  */
 class CaveFmService : Service() {
     private val container get() = (application as CaveFmApp).container
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var wakeLock: PowerManager.WakeLock? = null
-    private var session: MediaSession? = null
+    private var noisyRegistered = false
+
+    private val noisyReceiver =
+        object : BroadcastReceiver() {
+            override fun onReceive(
+                context: Context,
+                intent: Intent,
+            ) {
+                if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                    container.player.stopActive()
+                    container.logger.w("Bluetooth/audio output became noisy — halted active voice playback")
+                }
+            }
+        }
 
     override fun onCreate() {
         super.onCreate()
@@ -35,17 +60,27 @@ class CaveFmService : Service() {
                 setReferenceCounted(false)
                 acquire()
             }
-        startForeground(NOTIFICATION_ID, buildNotification("MONITORING"), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-        session =
-            MediaSession(this, "CaveFmSession").apply {
-                setCallback(object : MediaSession.Callback() {})
-                isActive = true
+        val fgsType =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            } else {
+                0
             }
-        container.appScope.launch {
-            container.director.state.collect { state ->
-                updateNotification(state)
-                updateSession(state)
-            }
+        ServiceCompat.startForeground(
+            this,
+            NOTIFICATION_ID,
+            buildNotification("CAVE FM 108.8 — MONITORING", null),
+            fgsType,
+        )
+        ContextCompat.registerReceiver(
+            this,
+            noisyReceiver,
+            IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        noisyRegistered = true
+        serviceScope.launch {
+            container.director.state.collect { state -> updateNotification(state) }
         }
         container.director.start()
     }
@@ -60,8 +95,8 @@ class CaveFmService : Service() {
                 container.director.stop()
                 stopSelf()
             }
-            ACTION_FORCE_BREAK -> container.appScope.launch { container.director.forceBreak() }
-            ACTION_DROP_STINGER -> container.appScope.launch { container.director.dropStinger() }
+            ACTION_FORCE_BREAK -> container.director.forceBreak()
+            ACTION_DROP_STINGER -> container.director.dropStinger()
             ACTION_TOGGLE_MUTE -> container.director.setMuted(!container.director.state.value.muted)
         }
         return START_STICKY
@@ -70,16 +105,21 @@ class CaveFmService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        serviceScope.cancel()
+        if (noisyRegistered) {
+            runCatching { unregisterReceiver(noisyReceiver) }
+            noisyRegistered = false
+        }
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
-        session?.isActive = false
-        session?.release()
-        session = null
         container.director.stop()
         super.onDestroy()
     }
 
-    private fun buildNotification(text: String): Notification {
+    private fun buildNotification(
+        title: String,
+        subtitle: String?,
+    ): Notification {
         val open =
             PendingIntent.getActivity(
                 this,
@@ -90,8 +130,8 @@ class CaveFmService : Service() {
         return NotificationCompat
             .Builder(this, CaveFmApp.CHANNEL_RADIO)
             .setSmallIcon(R.drawable.ic_station)
-            .setContentTitle(getString(R.string.app_name))
-            .setContentText(text)
+            .setContentTitle(title)
+            .setContentText(subtitle ?: getString(R.string.station_frequency))
             .setContentIntent(open)
             .setOngoing(true)
             .setSilent(true)
@@ -109,7 +149,7 @@ class CaveFmService : Service() {
             PendingIntent.FLAG_IMMUTABLE,
         )
 
-    private fun updateNotification(state: com.cavefm.radio.DirectorState) {
+    private fun updateNotification(state: DirectorState) {
         val dj = state.activePersona?.name ?: "Cave FM"
         val phase =
             when (state.phase) {
@@ -119,34 +159,9 @@ class CaveFmService : Service() {
                 DirectorPhase.MONITORING -> "MONITORING"
                 DirectorPhase.STOPPED -> "STOPPED"
             }
-        val track = state.currentTrack?.displayName
-        val text =
-            buildString {
-                append("CAVE FM 108.8 — $phase [$dj]")
-                if (track != null) append(" — $track")
-            }
-        getSystemService(android.app.NotificationManager::class.java)
-            .notify(NOTIFICATION_ID, buildNotification(text))
-    }
-
-    private fun updateSession(state: com.cavefm.radio.DirectorState) {
-        val s = session ?: return
-        s.setMetadata(
-            MediaMetadata
-                .Builder()
-                .putString(MediaMetadata.METADATA_KEY_TITLE, "CAVE FM 108.8")
-                .putString(MediaMetadata.METADATA_KEY_ARTIST, state.activePersona?.name ?: "Cave FM")
-                .build(),
-        )
-        s.setPlaybackState(
-            PlaybackState
-                .Builder()
-                .setState(
-                    if (state.phase == DirectorPhase.ON_AIR) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
-                    android.os.SystemClock.elapsedRealtime(),
-                    1f,
-                ).build(),
-        )
+        val title = "CAVE FM 108.8 — $phase [$dj]"
+        val subtitle = state.currentTrack?.displayName ?: if (state.muted) "AI Breaks Muted" else "Waiting for Spotify"
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(title, subtitle))
     }
 
     companion object {
@@ -160,8 +175,7 @@ class CaveFmService : Service() {
 
         fun start(context: Context) {
             val intent = Intent(context, CaveFmService::class.java).setAction(ACTION_START)
-            androidx.core.content.ContextCompat
-                .startForegroundService(context, intent)
+            ContextCompat.startForegroundService(context, intent)
         }
 
         fun stop(context: Context) {

@@ -7,8 +7,12 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import com.cavefm.domain.model.AudioDuckMode
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlin.math.sqrt
 
@@ -22,6 +26,8 @@ interface FocusController {
 /** PCM sink seam: production wraps AudioTrack, tests use a fake. */
 interface PcmSink {
     fun write(samples: ShortArray)
+
+    fun stop() {}
 
     fun release()
 }
@@ -49,58 +55,86 @@ class AndroidAudioPlayer(
     private val focus: FocusController,
     private val sinkFactory: PcmSinkFactory,
     private val music: MusicControl? = null,
-    private val duckMode: AudioDuckMode = AudioDuckMode.NATIVE_AUDIO_FOCUS_DUCK,
+    private val duckModeProvider: () -> AudioDuckMode = { AudioDuckMode.NATIVE_AUDIO_FOCUS_DUCK },
     private val duckSettleMs: Long = 180,
     private val sleeper: (Long) -> Unit = { Thread.sleep(it) },
 ) : AudioPlayer {
+    constructor(
+        focus: FocusController,
+        sinkFactory: PcmSinkFactory,
+        music: MusicControl? = null,
+        duckMode: AudioDuckMode,
+        duckSettleMs: Long = 180,
+        sleeper: (Long) -> Unit = { Thread.sleep(it) },
+    ) : this(focus, sinkFactory, music, { duckMode }, duckSettleMs, sleeper)
+
     private val _rmsLevel = MutableSharedFlow<Float>(extraBufferCapacity = 128)
     override val rmsLevel: Flow<Float> = _rmsLevel
+
+    private val activeSink = AtomicReference<PcmSink?>(null)
+
+    override fun stopActive() {
+        activeSink.getAndSet(null)?.let { runCatching { it.stop() } }
+    }
 
     override suspend fun play(
         pcm: FloatArray,
         sampleRate: Int,
+        requiresPause: Boolean,
     ): PlaybackResult {
         if (pcm.isEmpty()) return PlaybackResult(0f, 0f, true)
         val shorts = toShorts(pcm)
-        emitRms(shorts, sampleRate)
-        return when (duckMode) {
+        return when (duckModeProvider()) {
             AudioDuckMode.NATIVE_AUDIO_FOCUS_DUCK -> playWithDuck(shorts, sampleRate)
-            AudioDuckMode.CONCURRENT_DIRECT -> playDirect(shorts, sampleRate)
+            AudioDuckMode.CONCURRENT_DIRECT ->
+                if (requiresPause) playPauseResume(shorts, sampleRate) else playDirect(shorts, sampleRate)
             AudioDuckMode.PAUSE_RESUME_WITH_BED -> playPauseResume(shorts, sampleRate)
         }
     }
 
-    private fun playWithDuck(
+    private suspend fun playWithDuck(
         shorts: ShortArray,
         sampleRate: Int,
     ): PlaybackResult {
         val focused = focus.requestDuckFocus()
-        if (focused) sleeper(duckSettleMs)
-        val sink = sinkFactory.create(sampleRate, stereo = false)
+        var sink: PcmSink? = null
         var peak = 0f
         try {
-            peak = writeAndMeasure(sink, shorts)
+            if (focused) sleeper(duckSettleMs)
+            currentCoroutineContext().ensureActive()
+            sink = sinkFactory.create(sampleRate, stereo = false)
+            activeSink.set(sink)
+            peak = streamChunks(sink, shorts, sampleRate)
             return PlaybackResult(shorts.size / sampleRate.toFloat(), peak, true)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             return PlaybackResult(0f, peak, false, e.message)
         } finally {
-            sink.release()
+            activeSink.compareAndSet(sink, null)
+            sink?.release()
+            _rmsLevel.tryEmit(0f)
             focus.abandonFocus()
         }
     }
 
-    private fun playDirect(
+    private suspend fun playDirect(
         shorts: ShortArray,
         sampleRate: Int,
     ): PlaybackResult {
         val sink = sinkFactory.create(sampleRate, stereo = false)
+        activeSink.set(sink)
         return try {
-            val peak = writeAndMeasure(sink, shorts)
+            val peak = streamChunks(sink, shorts, sampleRate)
             PlaybackResult(shorts.size / sampleRate.toFloat(), peak, true)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             PlaybackResult(0f, 0f, false, e.message)
         } finally {
+            activeSink.compareAndSet(sink, null)
             sink.release()
+            _rmsLevel.tryEmit(0f)
         }
     }
 
@@ -109,42 +143,48 @@ class AndroidAudioPlayer(
         sampleRate: Int,
     ): PlaybackResult {
         music?.let { runCatching { it.pause() } }
-        val sink = sinkFactory.create(sampleRate, stereo = false)
+        var sink: PcmSink? = null
         return try {
-            val peak = writeAndMeasure(sink, shorts)
+            currentCoroutineContext().ensureActive()
+            sink = sinkFactory.create(sampleRate, stereo = false)
+            activeSink.set(sink)
+            val peak = streamChunks(sink, shorts, sampleRate)
             PlaybackResult(shorts.size / sampleRate.toFloat(), peak, true)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             PlaybackResult(0f, 0f, false, e.message)
         } finally {
-            sink.release()
+            activeSink.compareAndSet(sink, null)
+            sink?.release()
+            _rmsLevel.tryEmit(0f)
             music?.let { runCatching { it.resume() } }
         }
     }
 
-    private fun writeAndMeasure(
+    private suspend fun streamChunks(
         sink: PcmSink,
         shorts: ShortArray,
-    ): Float {
-        sink.write(shorts)
-        var peak = 0f
-        for (s in shorts) peak = maxOf(peak, abs(s.toInt()) / 32768f)
-        return peak
-    }
-
-    private fun emitRms(
-        shorts: ShortArray,
         sampleRate: Int,
-    ) {
-        val chunk = (sampleRate / 20).coerceAtLeast(1)
+    ): Float {
+        val chunkSize = (sampleRate / 20).coerceAtLeast(1)
+        var peak = 0f
         var i = 0
         while (i < shorts.size) {
-            val end = minOf(i + chunk, shorts.size)
+            currentCoroutineContext().ensureActive()
+            val end = minOf(i + chunkSize, shorts.size)
+            val slice = if (i == 0 && end == shorts.size) shorts else shorts.copyOfRange(i, end)
             var sum = 0.0
-            for (j in i until end) sum += (shorts[j] / 32768f).toDouble().let { it * it }
-            val rms = sqrt(sum / (end - i)).toFloat()
-            _rmsLevel.tryEmit(rms)
+            for (s in slice) {
+                val norm = s / 32768f
+                peak = maxOf(peak, abs(norm))
+                sum += norm.toDouble() * norm
+            }
+            _rmsLevel.tryEmit(sqrt(sum / slice.size).toFloat().coerceIn(0f, 1f))
+            sink.write(slice)
             i = end
         }
+        return peak
     }
 
     private fun toShorts(pcm: FloatArray): ShortArray = ShortArray(pcm.size) { (pcm[it].coerceIn(-1f, 1f) * 32767f).toInt().toShort() }
@@ -152,7 +192,7 @@ class AndroidAudioPlayer(
     companion object {
         fun fromContext(
             context: Context,
-            duckMode: AudioDuckMode,
+            duckModeProvider: () -> AudioDuckMode,
             music: MusicControl? = null,
         ): AndroidAudioPlayer {
             val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -160,7 +200,7 @@ class AndroidAudioPlayer(
                 focus = AndroidFocusController(am),
                 sinkFactory = AndroidPcmSinkFactory(),
                 music = music,
-                duckMode = duckMode,
+                duckModeProvider = duckModeProvider,
             )
         }
     }
@@ -230,12 +270,22 @@ class AndroidPcmSink(
         )
 
     override fun write(samples: ShortArray) {
-        track.play()
+        if (track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()
         track.write(samples, 0, samples.size)
-        track.stop()
+    }
+
+    override fun stop() {
+        runCatching {
+            if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                track.pause()
+                track.flush()
+                track.stop()
+            }
+        }
     }
 
     override fun release() {
+        stop()
         runCatching { track.release() }
     }
 }
