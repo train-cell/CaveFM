@@ -24,14 +24,26 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Unit tests (Skeptical TDD suite)
-        run: ./gradlew :app:testDebugUnitTest
+      - name: Code style (ktlint)
+        run: ./gradlew :app:ktlintCheck --console=plain
 
-      - name: Lint
-        run: ./gradlew :app:lintDebug
+      - name: Unit tests (Skeptical TDD suite)
+        run: ./gradlew :app:testDebugUnitTest --console=plain
+
+      - name: Android Lint
+        run: ./gradlew :app:lintDebug --console=plain
 
       - name: Assemble debug APK
-        run: ./gradlew :app:assembleDebug
+        run: ./gradlew :app:assembleDebug --console=plain
+
+      - name: Open-source, security & scope hygiene audit
+        run: |
+          if git grep -nE "AIza[0-9A-Za-z_-]{20,}|SPOTIFY_CLIENT_SECRET[[:space:]]*=|sk-[A-Za-z0-9]{20,}" -- ':!app/src/test/' ':!scripts/verify_all.sh' ':!.github/workflows/ci.yml'; then exit 1; fi
+          if grep -rnE "(audio-features|/recommendations|/top-tracks)" app/src/main/; then exit 1; fi
+          if grep -rniE "\b(fake_ad|play_ad|ad_every_n|commercials)\b" app/src/main/; then exit 1; fi
+          if grep -rniE "(multiple free accounts|bypass.*quota|farm.*keys|circumvent.*limit)" README.md app/src/main/; then exit 1; fi
+          if grep -rniE "(termux|macrodroid|ffmpeg|soloist|fish_audio|omlx|telegram_bot|icecast)" app/src/main/; then exit 1; fi
+          if grep -rnE "(alexa|spotify|gta)" app/build.gradle.kts; then exit 1; fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
