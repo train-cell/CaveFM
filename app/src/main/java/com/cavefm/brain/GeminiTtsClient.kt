@@ -1,0 +1,127 @@
+package com.cavefm.brain
+
+import com.cavefm.audio.dsp.WavCodec
+import java.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+
+/** Decoded TTS audio: normalised float PCM (-1..1) plus its sample rate. */
+data class TtsAudio(
+    val samples: FloatArray,
+    val sampleRate: Int,
+) {
+    val durationSec: Float get() = if (sampleRate <= 0) 0f else samples.size.toFloat() / sampleRate
+}
+
+/**
+ * OkHttp REST client for Gemini Native Audio TTS (1 & 2 speaker). Decodes
+ * Base64 `inlineData` into float PCM, honouring `audio/L16;rate=NNNN` and
+ * `audio/wav` mime types. The API key travels only in the `x-goog-api-key` header.
+ */
+class GeminiTtsClient(
+    private val http: OkHttpClient,
+    private val baseUrl: String = "https://generativelanguage.googleapis.com/v1beta",
+) {
+    private val json = Json { ignoreUnknownKeys = true }
+    private val ratePattern = Regex("rate=(\\d+)")
+
+    suspend fun synthesize(
+        apiKey: String,
+        model: String,
+        directorNote: String,
+        script: String,
+        voiceName: String,
+        callerVoice: String? = null,
+    ): TtsAudio = withContext(Dispatchers.IO) {
+        val prompt = if (directorNote.isBlank()) script else "$directorNote\n\n$script"
+        val payload = buildJsonObject {
+            putJsonArray("contents") {
+                addJsonObject {
+                    putJsonArray("parts") { addJsonObject { put("text", prompt) } }
+                }
+            }
+            putJsonObject("generationConfig") {
+                putJsonArray("responseModalities") { add("AUDIO") }
+                putJsonObject("speechConfig") {
+                    if (callerVoice == null) {
+                        putJsonObject("voiceConfig") {
+                            putJsonObject("prebuiltVoiceConfig") { put("voiceName", voiceName) }
+                        }
+                    } else {
+                        putJsonObject("multiSpeakerVoiceConfig") {
+                            putJsonArray("speakerVoiceConfigs") {
+                                addJsonObject {
+                                    put("speaker", "DJ")
+                                    put("voiceName", voiceName)
+                                }
+                                addJsonObject {
+                                    put("speaker", "CALLER")
+                                    put("voiceName", callerVoice)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val request = Request.Builder()
+            .url("$baseUrl/models/$model:generateContent")
+            .header("x-goog-api-key", apiKey)
+            .post(payload.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+        http.newCall(request).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw GeminiHttpError(resp.code, body)
+            decodeAudio(body)
+        }
+    }
+
+    private fun decodeAudio(body: String): TtsAudio {
+        val root = json.parseToJsonElement(body).jsonObject
+        val part = root["candidates"]?.jsonArray?.firstOrNull()
+            ?.jsonObject?.get("content")?.jsonObject?.get("parts")?.jsonArray
+            ?.firstOrNull()?.jsonObject
+        val inline = part?.get("inlineData")?.jsonObject
+            ?: throw GeminiHttpError(200, "no inlineData in TTS response")
+        val mimeType = inline["mimeType"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val data = inline["data"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val bytes = Base64.getMimeDecoder().decode(data)
+        return if ("audio/wav" in mimeType) {
+            val wav = WavCodec.decode(bytes)
+            TtsAudio(shortToFloat(wav.samples), wav.sampleRate)
+        } else {
+            val rate = ratePattern.find(mimeType)?.groupValues?.get(1)?.toIntOrNull() ?: 24000
+            TtsAudio(shortToFloat(pcm16LeToShort(bytes)), rate)
+        }
+    }
+
+    private fun pcm16LeToShort(bytes: ByteArray): ShortArray {
+        val count = bytes.size / 2
+        val out = ShortArray(count)
+        for (i in 0 until count) {
+            val lo = bytes[i * 2].toInt() and 0xFF
+            val hi = bytes[i * 2 + 1].toInt()
+            out[i] = ((hi shl 8) or lo).toShort()
+        }
+        return out
+    }
+
+    private fun shortToFloat(samples: ShortArray): FloatArray =
+        FloatArray(samples.size) { samples[it] / 32768f }
+}
