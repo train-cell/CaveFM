@@ -1,149 +1,100 @@
 package com.cavefm.ui.components
 
-import android.media.AudioManager
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.cavefm.R
 import com.cavefm.ui.theme.BroadcastCrimson
 import com.cavefm.ui.theme.GlacialCyan
 import com.cavefm.ui.theme.MonitoringEmerald
 import kotlinx.coroutines.delay
-import kotlin.math.abs
-import kotlin.math.sin
+import kotlin.math.sqrt
 
-/**
- * Mirrored cave-pool Canvas spectrum visualizer reactive to BOTH:
- * 1) Live broadcaster voice PCM RMS (`BroadcastCrimson` studio mic glow), and
- * 2) Active music playback (instant `AudioManager.isMusicActive` + Spotify state
- *    driving an organic multi-band spectrum in `GlacialCyan` / `MonitoringEmerald`).
- */
-@Composable
-fun MeterBars(
+@Composable fun MeterBars(
     level: Float,
     modifier: Modifier = Modifier,
     isOnAir: Boolean = false,
     isMusicPlaying: Boolean = false,
-    label: String = "Audio level",
+    label: String = stringResource(R.string.signal),
 ) {
-    val context = LocalContext.current
-    var systemMusicActive by remember { mutableStateOf(false) }
-    LaunchedEffect(context) {
-        val am = runCatching { context.getSystemService(AudioManager::class.java) }.getOrNull()
+    val motion = !reduceMotion()
+    val live = isOnAir || level > 0.015f
+    val rms = if (live)level.coerceIn(0f, 1f) else 0f
+    val text =
+        when {
+            live -> label + " " + (100 * rms).toInt() + "%"
+            isMusicPlaying -> stringResource(R.string.music_playing)
+            else -> stringResource(R.string.no_voice)
+        }
+    val history = remember { FloatArray(32) }
+    val caps = remember { FloatArray(32) }
+    val velocity = remember { FloatArray(32) }
+    var tick by remember { mutableIntStateOf(0) }
+    val input by androidx.compose.runtime.rememberUpdatedState(rms)
+    LaunchedEffect(live, motion) {
+        history.fill(0f)
+        caps.fill(0f)
+        velocity.fill(0f)
+        tick++
+        if (!live || !motion)return@LaunchedEffect
         while (true) {
-            systemMusicActive = runCatching { am?.isMusicActive == true }.getOrDefault(false)
-            delay(350L)
+            history.copyInto(history, 0, 1)
+            history[31] = sqrt(input)
+            for (i in caps.indices) {
+                if (history[i] >= caps[i]) {
+                    caps[i] = history[i]
+                    velocity[i] = -.03f
+                } else {
+                    velocity[i] += .006f
+                    caps[i] = maxOf(history[i], caps[i] - velocity[i].coerceAtLeast(0f))
+                }
+            }
+            tick++
+            delay(50)
         }
     }
-
-    val voiceActive = isOnAir || level > 0.015f
-    val musicActive = !voiceActive && (isMusicPlaying || systemMusicActive)
-    var phase by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(voiceActive, musicActive) {
-        if (!voiceActive && !musicActive) return@LaunchedEffect
-        while (true) {
-            phase += if (voiceActive) 0.24f else 0.17f
-            if (phase > 6283f) phase = 0f
-            delay(33L)
-        }
-    }
-
-    val clamped = level.coerceIn(0f, 1f)
-    val accent by animateColorAsState(
-        targetValue =
-            when {
-                voiceActive -> BroadcastCrimson
-                musicActive -> GlacialCyan
-                else -> GlacialCyan
-            },
-        animationSpec = tween(250),
-        label = "meterAccent",
-    )
-    val effectiveLevel =
-        if (voiceActive) {
-            maxOf(clamped, 0.14f)
-        } else if (musicActive) {
-            0.58f
-        } else {
-            0f
-        }
-
-    Canvas(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .height(64.dp)
-                .semantics { contentDescription = "$label ${(effectiveLevel * 100).toInt()} percent" },
-    ) {
-        val bars = 32
-        val gap = 4f
-        val barWidth = ((size.width - gap * (bars - 1)) / bars).coerceAtLeast(2f)
-        val waterline = size.height * 0.68f
-        val maxUpper = waterline - 4f
-        val maxReflect = size.height - waterline - 4f
-        for (i in 0 until bars) {
-            val centerNorm = 1f - abs((i - (bars - 1) / 2f) / (bars / 2f))
-            val energy =
-                when {
-                    voiceActive -> {
-                        val shape = 0.30f + 0.70f * centerNorm
-                        val ripple = 0.70f + 0.30f * sin(i * 0.75f + phase + clamped * 10f)
-                        (maxOf(clamped, 0.16f) * shape * ripple).coerceIn(0.08f, 1f)
-                    }
-                    musicActive -> {
-                        val bassPulse = 0.52f + 0.48f * sin(phase * 1.15f)
-                        val midGroove = 0.50f + 0.50f * sin(i * 0.55f - phase * 1.8f)
-                        val shimmer = 0.55f + 0.45f * sin(i * 1.35f + phase * 2.6f)
-                        val envelope = 0.28f + 0.72f * centerNorm
-                        ((0.26f + 0.38f * bassPulse + 0.22f * midGroove + 0.14f * shimmer) * envelope).coerceIn(0.10f, 0.92f)
-                    }
-                    else -> 0.06f
+    Canvas(modifier.fillMaxWidth().height(64.dp).semantics { contentDescription = text }) {
+        if (tick < 0)return@Canvas
+        val w = size.width / 32
+        val c = if (live)BroadcastCrimson else GlacialCyan
+        for (i in 0..31) {
+            val v =
+                if (motion) {
+                    history[i]
+                } else if (i < rms * 32) {
+                    .4f
+                } else {
+                    0f
                 }
-            val x = i * (barWidth + gap)
-            val h = maxUpper * energy
-            val barColor =
-                when {
-                    voiceActive && energy > 0.85f -> Color.White
-                    musicActive && energy > 0.72f -> MonitoringEmerald
-                    else -> accent
-                }
-            val activeAlpha = if (voiceActive || musicActive) 0.92f else 0.24f
-            drawRoundRect(
-                color = barColor.copy(alpha = activeAlpha),
-                topLeft = Offset(x, waterline - h),
-                size = Size(barWidth, h),
-                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
-            )
-            val rh = maxReflect * energy * 0.75f
-            drawRoundRect(
-                brush =
-                    Brush.verticalGradient(
-                        listOf(barColor.copy(alpha = activeAlpha * 0.28f), Color.Transparent),
-                        waterline,
-                        waterline + rh,
-                    ),
-                topLeft = Offset(x, waterline + 2f),
-                size = Size(barWidth, rh),
-                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
-            )
+            val h = maxOf(3.dp.toPx(), size.height * .92f * v)
+            val x = w * (i + .15f)
+            drawRoundRect(c, Offset(x, (size.height - h) / 2), Size(.7f * w, h), CornerRadius(3f))
+            if (motion &&
+                caps[i] > 0
+            ) {
+                drawLine(
+                    MonitoringEmerald,
+                    Offset(x, size.height * (.48f - .46f * caps[i])),
+                    Offset(x + .7f * w, size.height * (.48f - .46f * caps[i])),
+                    2.dp.toPx(),
+                )
+            }
         }
     }
 }
