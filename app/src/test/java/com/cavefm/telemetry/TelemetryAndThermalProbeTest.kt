@@ -80,8 +80,8 @@ class TelemetryAndThermalProbeTest {
             assertFalse(probe.guardThermal(41.9f))
             assertTrue(probe.guardThermal(42.0f))
             assertTrue(probe.isThermalActive())
-            // Still hot -> no duplicate emit.
-            assertTrue(probe.guardThermal(45.0f))
+            // Still warm (<45°C critical) -> no duplicate warning emit.
+            assertTrue(probe.guardThermal(43.5f))
             // Hysteresis band (40.5°C > 39.5°C) -> remains active to prevent flapping!
             assertTrue(probe.guardThermal(40.5f))
             assertTrue(probe.isThermalActive())
@@ -148,4 +148,24 @@ class TelemetryAndThermalProbeTest {
         assertTrue(prom.contains("cavefm_uptime_seconds 3600"))
         assertFalse("raw key leaked into prometheus", prom.contains("AIza"))
     }
+
+    @Test
+    fun thermalCriticalFiresAt45CAndMissingBreaksDirReportsZeroFiles() =
+        runTest {
+            val probe =
+                DeviceHealthProbe(
+                    context = ApplicationProvider.getApplicationContext<Context>(),
+                    clock = FakeClock(),
+                    batteryReader = { BatterySnapshot(80, 45.2f, true, "AC") },
+                )
+            val seen = mutableListOf<StationAlert>()
+            val job = launch { probe.alerts.collect { seen.add(it) } }
+            runCurrent()
+            probe.poll()
+            runCurrent()
+            job.cancel()
+            assertTrue(seen.any { it is StationAlert.ThermalCritical })
+            assertEquals(0, probe.health.value.cacheFiles)
+            assertEquals("AC", probe.health.value.chargingSource)
+        }
 }

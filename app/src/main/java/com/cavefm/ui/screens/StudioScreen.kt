@@ -93,7 +93,9 @@ fun StudioScreen(
                 KeyValue("Fallbacks", "${assetCounts.fallbacks}/10")
                 if (building && buildProgress != null) {
                     LinearProgressIndicator(progress = { buildProgress.second }, modifier = Modifier.fillMaxWidth())
-                    Text(buildProgress.first, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = TextMuted)
+                }
+                buildProgress?.let {
+                    Text(it.first, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = TextMuted)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = onBuildMissing, enabled = !building) { Text("Build Missing") }

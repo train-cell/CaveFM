@@ -28,6 +28,7 @@ data class DeviceHealth(
     val batteryPct: Int = -1,
     val batteryTempC: Float = -1f,
     val isCharging: Boolean = false,
+    val chargingSource: String = "UNPLUGGED",
     val diskFreeMb: Long = -1,
     val cacheMb: Long = 0,
     val cacheFiles: Int = 0,
@@ -65,6 +66,10 @@ sealed interface StationAlert {
         val tempC: Float,
     ) : StationAlert
 
+    data class ThermalCritical(
+        val tempC: Float,
+    ) : StationAlert
+
     data class KeyInvalid(
         val keyId: String,
     ) : StationAlert
@@ -76,4 +81,8 @@ sealed interface StationAlert {
     data class AllProvidersExhausted(
         val attempts: Int,
     ) : StationAlert
+
+    data object BluetoothDisconnected : StationAlert
+
+    data object SpotifyReauthRequired : StationAlert
 }

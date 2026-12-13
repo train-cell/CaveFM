@@ -99,11 +99,23 @@ private fun BroadcasterChip(
 fun StudioDeck(
     vm: StationViewModel,
     state: StationUiState,
+    pendingShoutouts: Int = 0,
 ) {
     var sender by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     StudioCard {
-        Text("INSTANT STUDIO DECK", style = MaterialTheme.typography.labelLarge, color = TextMuted)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("INSTANT STUDIO DECK", style = MaterialTheme.typography.labelLarge, color = TextMuted)
+            if (pendingShoutouts > 0) {
+                Text(
+                    "$pendingShoutouts QUEUED",
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    color = GlacialCyan,
+                )
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DeckButton("Force Break", Icons.Default.Mic, Modifier.weight(1f)) { vm.forceBreak() }
             DeckButton("Stinger", Icons.Default.GraphicEq, Modifier.weight(1f)) { vm.dropStinger() }

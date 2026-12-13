@@ -34,8 +34,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,6 +67,7 @@ import com.cavefm.ui.theme.TextMuted
 import com.cavefm.ui.theme.shiftAtmosphereTint
 import com.cavefm.ui.viewmodel.StationUiState
 import com.cavefm.ui.viewmodel.StationViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 
 /** Main On-Air console: transport header, now playing, cave-pool meter, DJ strip, deck. */
@@ -74,6 +79,7 @@ fun OnAirScreen(
     btSpeakerName: String? = null,
     pregenTriggerRatio: Float = 0.65f,
     oledBurnInProtection: Boolean = true,
+    pendingShoutouts: Int = 0,
     onOpenSpotify: () -> Unit = {},
 ) {
     val state by vm.state.collectAsState()
@@ -112,7 +118,7 @@ fun OnAirScreen(
             }
         }
         BroadcasterStrip(vm, state, personas)
-        StudioDeck(vm, state)
+        StudioDeck(vm, state, pendingShoutouts)
     }
 }
 
@@ -225,12 +231,13 @@ private fun NowPlayingCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (track == null) {
-                TextButton(onClick = onOpenSpotify) { Text("Open Spotify") }
-            }
+        }
+        if (track == null) {
+            TextButton(onClick = onOpenSpotify) { Text("Open Spotify") }
         }
         if (track != null && track.durationMs > 0) {
-            val fraction = track.progressRatio
+            val liveProgressMs = rememberInterpolatedProgressMs(track)
+            val fraction = (liveProgressMs.toFloat() / track.durationMs).coerceIn(0f, 1f)
             val trigger = pregenTriggerRatio.coerceIn(0.05f, 0.95f)
             Box(Modifier.fillMaxWidth().height(12.dp)) {
                 LinearProgressIndicator(
@@ -244,7 +251,7 @@ private fun NowPlayingCard(
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(formatClock(track.progressMs), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = TextMuted)
+                Text(formatClock(liveProgressMs), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = TextMuted)
                 Text("PRE-GEN ${(trigger * 100).toInt()}%", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = GlacialCyan)
                 Text(formatClock(track.durationMs), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = TextMuted)
             }
@@ -253,4 +260,19 @@ private fun NowPlayingCard(
             Text("UP NEXT: ${it.displayName}", fontSize = 12.sp, color = TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
+}
+
+/** Smooth 250 ms client-side progress interpolation between 4 s Spotify polls. */
+@Composable
+internal fun rememberInterpolatedProgressMs(track: com.cavefm.domain.model.TrackInfo): Long {
+    var progress by remember(track.id, track.progressMs) { mutableLongStateOf(track.progressMs) }
+    LaunchedEffect(track.id, track.progressMs, track.isPlaying) {
+        progress = track.progressMs
+        if (!track.isPlaying) return@LaunchedEffect
+        while (progress < track.durationMs) {
+            delay(250L)
+            progress = (progress + 250L).coerceAtMost(track.durationMs)
+        }
+    }
+    return progress
 }

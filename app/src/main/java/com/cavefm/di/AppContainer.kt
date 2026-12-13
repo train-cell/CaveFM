@@ -20,7 +20,6 @@ import com.cavefm.core.SystemTimeProvider
 import com.cavefm.core.TimeProvider
 import com.cavefm.data.db.CaveFmDatabase
 import com.cavefm.data.db.ShoutoutEntity
-import com.cavefm.data.db.TelemetrySampleEntity
 import com.cavefm.data.repo.PersonaRepository
 import com.cavefm.data.repo.SettingsRepository
 import com.cavefm.domain.model.ShoutoutItem
@@ -37,6 +36,7 @@ import com.cavefm.radio.RadioDirector
 import com.cavefm.radio.ShoutoutSource
 import com.cavefm.telemetry.DeviceHealthProbe
 import com.cavefm.telemetry.TelemetryCollector
+import com.cavefm.telemetry.TelemetryPersistence
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -83,16 +83,13 @@ class AppContainer(
     val personaRepo = PersonaRepository(db.personaDao())
 
     private val breaksCacheDir = File(context.cacheDir, "breaks")
+    private val assetsRoot = File(context.filesDir, "assets")
+    private var btDisconnectedAlert = false
 
     private fun keySlots(): List<KeySlot> = secureStorage.geminiApiKeys().mapIndexed { i, key -> KeySlot("key_$i", key) }
 
     var router: GeminiRouter =
-        GeminiRouter(
-            keySlots(),
-            settingsRepo.settings.value.llmModels,
-            settingsRepo.settings.value.ttsModels,
-            clock,
-        )
+        GeminiRouter(keySlots(), settingsRepo.settings.value.llmModels, settingsRepo.settings.value.ttsModels, clock)
         private set
     private val prompts = PromptBuilder()
     var scriptGenerator: ScriptGenerator = ScriptGenerator(GeminiLlmClient(http), router, prompts, clock)
@@ -101,10 +98,15 @@ class AppContainer(
     val keyVerifier = GeminiKeyVerifier(http)
     val telemetry = TelemetryCollector()
     val deviceProbe = DeviceHealthProbe(context, clock)
-    val breakFactory = LiveBreakFactory(scriptGenerator, router, ttsClient, breaksCacheDir, clock, telemetry)
+    val breakFactory = LiveBreakFactory(scriptGenerator, router, ttsClient, breaksCacheDir, clock, telemetry, assetsRoot)
 
     private val _activeAlerts = MutableStateFlow<List<StationAlert>>(emptyList())
     val activeAlerts: StateFlow<List<StationAlert>> = _activeAlerts.asStateFlow()
+
+    fun recordBluetoothDisconnected() {
+        btDisconnectedAlert = true
+        refreshActiveAlerts(deviceProbe.health.value)
+    }
 
     /** Syncs every stored secret into [redactor] so logs/exports never leak them. */
     fun syncRedactorSecrets() {
@@ -185,7 +187,7 @@ class AppContainer(
         )
     val assetFactory =
         AssetFactory(
-            assetsRoot = File(context.filesDir, "assets"),
+            assetsRoot = assetsRoot,
             tts = ttsClient,
             apiKey = { secureStorage.geminiApiKeys().firstOrNull().orEmpty() },
             ttsModel = {
@@ -193,6 +195,7 @@ class AppContainer(
                     .first()
             },
             clock = clock,
+            routerProvider = { router },
         )
 
     val director =
@@ -224,24 +227,14 @@ class AppContainer(
                 deviceProbe.poll()
                 val health = deviceProbe.health.value
                 telemetry.updateDevice(health)
-                telemetry.updateKeyMetrics(router.metrics())
+                val metrics = router.metrics()
+                telemetry.updateKeyMetrics(metrics)
+                if (health.btSpeakerName != null) btDisconnectedAlert = false
                 refreshActiveAlerts(health)
                 val now = clock.epochMillis()
                 if (now - lastPersistMs >= TELEMETRY_PERSIST_MS) {
                     lastPersistMs = now
-                    runCatching {
-                        db.telemetrySampleDao().insert(
-                            TelemetrySampleEntity(
-                                sampledAtEpochMs = now,
-                                batteryPct = health.batteryPct,
-                                batteryTempC = health.batteryTempC,
-                                diskFreeMb = health.diskFreeMb,
-                                memoryRssMb = health.memoryRssMb,
-                                pregenP95Ms = telemetry.snapshot.value.totalPregen.p95,
-                            ),
-                        )
-                        db.telemetrySampleDao().pruneOlderThan(now - RETENTION_30_DAYS_MS)
-                    }
+                    TelemetryPersistence.persist(db, now, health, telemetry.snapshot.value.totalPregen.p95, metrics)
                 }
                 delay(DEVICE_POLL_MS)
             }
@@ -251,8 +244,14 @@ class AppContainer(
     private fun refreshActiveAlerts(health: com.cavefm.domain.model.DeviceHealth) {
         val alerts =
             buildList {
-                if (deviceProbe.isThermalActive()) add(StationAlert.ThermalWarning(health.batteryTempC))
+                if (health.batteryTempC >= 45.0f) {
+                    add(StationAlert.ThermalCritical(health.batteryTempC))
+                } else if (deviceProbe.isThermalActive()) {
+                    add(StationAlert.ThermalWarning(health.batteryTempC))
+                }
                 if (deviceProbe.isDiskLowActive()) add(StationAlert.DiskLow(health.diskFreeMb))
+                if (btDisconnectedAlert) add(StationAlert.BluetoothDisconnected)
+                if (spotifyAuth.reauthRequired.value) add(StationAlert.SpotifyReauthRequired)
                 router.alerts.filterIsInstance<GeminiRouter.StationAlertEvent.KeyInvalid>().forEach {
                     add(StationAlert.KeyInvalid(it.keyId))
                 }
@@ -273,6 +272,5 @@ class AppContainer(
     companion object {
         const val DEVICE_POLL_MS = 30_000L
         private const val TELEMETRY_PERSIST_MS = 15 * 60 * 1000L
-        private const val RETENTION_30_DAYS_MS = 30L * 24 * 60 * 60 * 1000L
     }
 }

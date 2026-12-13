@@ -34,6 +34,7 @@ import java.util.Locale
 fun SettingsTuningSection(
     settings: StationSettings,
     onUpdateSettings: ((StationSettings) -> StationSettings) -> Unit,
+    onModelsChanged: () -> Unit,
     onExport: () -> String,
     onImport: (String) -> Boolean,
     onShareDiagnostics: () -> Unit,
@@ -135,6 +136,12 @@ fun SettingsTuningSection(
             }
         }
     }
+
+    FormatClockTuningCard(
+        settings = settings,
+        onUpdateSettings = onUpdateSettings,
+        onModelsChanged = onModelsChanged,
+    )
 
     StudioCard {
         Text("EXPORT / DIAGNOSTICS / ABOUT", style = MaterialTheme.typography.labelLarge, color = TextMuted)

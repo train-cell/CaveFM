@@ -3,6 +3,9 @@ package com.cavefm.music
 import com.cavefm.core.SecureStorage
 import com.cavefm.core.TimeProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -46,6 +49,10 @@ class SpotifyAuthManager(
 ) {
     private val mutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true }
+    private val _connected = MutableStateFlow(isConnected())
+    val connected: StateFlow<Boolean> = _connected.asStateFlow()
+    private val _reauthRequired = MutableStateFlow(false)
+    val reauthRequired: StateFlow<Boolean> = _reauthRequired.asStateFlow()
 
     val clientId: String get() = storage.spotifyClientId
 
@@ -53,18 +60,21 @@ class SpotifyAuthManager(
 
     fun isConnected(): Boolean = storage.spotifyRefreshToken.isNotBlank() || storage.spotifyAccessToken.isNotBlank()
 
-    /** Stores the verifier and CSRF state so [authUrl] and redirect callback share them. */
-    var pendingVerifier: String = Pkce.newVerifier()
+    /** Persisted in SecureStorage so PKCE redirect survives OS process kill while browser is open. */
+    var pendingVerifier: String = storage.spotifyPendingVerifier.ifBlank { Pkce.newVerifier() }
         private set
 
-    var pendingState: String? = null
+    var pendingState: String? = storage.spotifyPendingState.ifBlank { null }
         private set
 
     fun authUrl(
         state: String,
         redirectUri: String = REDIRECT_URI,
     ): String {
+        pendingVerifier = Pkce.newVerifier()
         pendingState = state
+        storage.spotifyPendingVerifier = pendingVerifier
+        storage.spotifyPendingState = state
         val challenge = Pkce.challengeFrom(pendingVerifier)
         return "$authorizeUrl?client_id=$clientId&response_type=code&redirect_uri=${enc(redirectUri)}" +
             "&scope=${enc(SCOPE)}&state=$state&code_challenge=$challenge&code_challenge_method=S256"
@@ -72,7 +82,7 @@ class SpotifyAuthManager(
 
     /** Verifies OAuth CSRF state when a pending flow exists. */
     fun verifyState(returnedState: String?): Boolean {
-        val expected = pendingState ?: return true
+        val expected = pendingState ?: storage.spotifyPendingState.ifBlank { null } ?: return true
         return returnedState == expected
     }
 
@@ -81,6 +91,7 @@ class SpotifyAuthManager(
         redirectUri: String = REDIRECT_URI,
     ): Boolean =
         mutex.withLock {
+            val verifier = storage.spotifyPendingVerifier.ifBlank { pendingVerifier }
             val form =
                 FormBody
                     .Builder()
@@ -88,9 +99,15 @@ class SpotifyAuthManager(
                     .add("code", code)
                     .add("redirect_uri", redirectUri)
                     .add("client_id", clientId)
-                    .add("code_verifier", pendingVerifier)
+                    .add("code_verifier", verifier)
                     .build()
-            postToken(form)
+            val ok = postToken(form)
+            if (ok) {
+                storage.spotifyPendingVerifier = ""
+                storage.spotifyPendingState = ""
+                pendingState = null
+            }
+            ok
         }
 
     suspend fun ensureValidToken(): String? =
@@ -131,6 +148,7 @@ class SpotifyAuthManager(
                 if (!resp.isSuccessful) {
                     if (clearOnInvalidGrant && resp.code == 400 && "invalid_grant" in body.lowercase()) {
                         disconnect()
+                        _reauthRequired.value = true
                     }
                     return@withContext false
                 }
@@ -141,6 +159,8 @@ class SpotifyAuthManager(
                 root["refresh_token"]?.jsonPrimitive?.contentOrNull?.let {
                     if (it.isNotBlank()) storage.spotifyRefreshToken = it
                 }
+                _connected.value = isConnected()
+                _reauthRequired.value = false
                 true
             }
         }
@@ -149,6 +169,7 @@ class SpotifyAuthManager(
         storage.spotifyAccessToken = ""
         storage.spotifyRefreshToken = ""
         storage.spotifyTokenExpiresAtEpochSec = 0
+        _connected.value = false
     }
 
     private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")

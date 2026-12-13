@@ -26,6 +26,7 @@ data class BatterySnapshot(
     val pct: Int,
     val tempC: Float,
     val charging: Boolean,
+    val chargingSource: String = if (charging) "AC" else "UNPLUGGED",
 )
 
 /**
@@ -49,6 +50,7 @@ class DeviceHealthProbe(
     val alerts: SharedFlow<StationAlert> = _alerts.asSharedFlow()
 
     private var thermalActive = false
+    private var thermalCriticalActive = false
     private var diskLowActive = false
     private val startedAtEpochMs = clock.epochMillis()
 
@@ -64,6 +66,7 @@ class DeviceHealthProbe(
                 batteryPct = battery?.pct ?: -1,
                 batteryTempC = battery?.tempC ?: -1f,
                 isCharging = battery?.charging ?: false,
+                chargingSource = battery?.chargingSource ?: "UNPLUGGED",
                 diskFreeMb = freeMb,
                 cacheMb = cacheMb,
                 cacheFiles = cacheFiles,
@@ -82,11 +85,16 @@ class DeviceHealthProbe(
      */
     fun guardThermal(tempC: Float): Boolean {
         if (tempC < 0f) return thermalActive
-        if (!thermalActive && tempC >= thermalWarnC) {
+        if (!thermalCriticalActive && tempC >= THERMAL_CRITICAL_C) {
+            thermalActive = true
+            thermalCriticalActive = true
+            _alerts.tryEmit(StationAlert.ThermalCritical(tempC))
+        } else if (!thermalActive && tempC >= thermalWarnC) {
             thermalActive = true
             _alerts.tryEmit(StationAlert.ThermalWarning(tempC))
         } else if (thermalActive && tempC <= thermalWarnC - thermalHysteresisC) {
             thermalActive = false
+            thermalCriticalActive = false
         }
         return thermalActive
     }
@@ -107,8 +115,8 @@ class DeviceHealthProbe(
 
     private fun cacheStats(): Pair<Long, Int> {
         val breaksDir = File(context.cacheDir, "breaks")
-        val target = if (breaksDir.exists()) breaksDir else context.cacheDir
-        val files = target.walkTopDown().filter { it.isFile }.toList()
+        if (!breaksDir.exists()) return 0L to 0
+        val files = breaksDir.walkTopDown().filter { it.isFile }.toList()
         var bytes = 0L
         files.forEach { bytes += it.length() }
         return bytes / (1024L * 1024L) to files.size
@@ -129,15 +137,26 @@ class DeviceHealthProbe(
         }.getOrNull()
 
     companion object {
+        private const val THERMAL_CRITICAL_C = 45.0f
+
         fun readStickyBattery(context: Context): BatterySnapshot? {
             val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return null
             val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
             val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 1).coerceAtLeast(1)
             val tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+            val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+            val source =
+                when {
+                    plugged and BatteryManager.BATTERY_PLUGGED_AC != 0 -> "AC"
+                    plugged and BatteryManager.BATTERY_PLUGGED_USB != 0 -> "USB"
+                    plugged and BatteryManager.BATTERY_PLUGGED_WIRELESS != 0 -> "WIRELESS"
+                    else -> "UNPLUGGED"
+                }
             return BatterySnapshot(
                 pct = if (level >= 0) level * 100 / scale else -1,
                 tempC = if (tempTenths != Int.MIN_VALUE) tempTenths / 10f else -1f,
-                charging = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0,
+                charging = plugged != 0,
+                chargingSource = source,
             )
         }
     }

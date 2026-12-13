@@ -247,4 +247,27 @@ class FormatClockAndDirectorTest {
             runCurrent()
             assertEquals(listOf(7L), h.shoutouts.consumed)
         }
+
+    @Test
+    fun offlineFallbackResetsBreakCounterAndManualDeckFiresImmediately() =
+        runTest {
+            val reset =
+                FormatClock.onSegmentAired(
+                    FormatClockState(tracksSinceDjBreak = 4, nextDjBreakTarget = 3),
+                    SegmentType.OFFLINE_FALLBACK,
+                    nowEpochMs = 1_000L,
+                    newBreakTarget = { 4 },
+                )
+            assertEquals(0, reset.tracksSinceDjBreak)
+            assertEquals(4, reset.nextDjBreakTarget)
+
+            val h = Harness()
+            h.attach(this)
+            h.music.track = TestFixtures.track(id = "t1", durationMs = 240_000, progressMs = 20_000)
+            h.director.forceBreak()
+            h.director.pollOnce()
+            runCurrent()
+            assertEquals(1, h.player.plays.size)
+            assertEquals(DirectorPhase.MONITORING, h.director.state.value.phase)
+        }
 }

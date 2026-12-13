@@ -80,6 +80,11 @@ fun CaveFmNavHost(
     val alerts by container.activeAlerts.collectAsStateWithLifecycle()
     val settings by container.settingsRepo.settings.collectAsStateWithLifecycle()
     val stationState by vm.state.collectAsStateWithLifecycle()
+    val pendingShoutouts by container.db
+        .shoutoutDao()
+        .observePending()
+        .collectAsStateWithLifecycle(emptyList())
+    val spotifyConnected by container.spotifyAuth.connected.collectAsStateWithLifecycle()
 
     var assetCounts by remember { mutableStateOf(container.assetFactory.counts()) }
     var building by remember { mutableStateOf(false) }
@@ -88,7 +93,6 @@ fun CaveFmNavHost(
     var verifyResults by remember { mutableStateOf<List<KeyVerifyResult>>(emptyList()) }
     var geminiKeys by remember { mutableStateOf(container.secureStorage.geminiApiKeys()) }
     var spotifyClientId by remember { mutableStateOf(container.secureStorage.spotifyClientId) }
-    var spotifyConnected by remember { mutableStateOf(container.spotifyAuth.isConnected()) }
     var spotifyUserName by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(spotifyConnected) {
@@ -145,6 +149,7 @@ fun CaveFmNavHost(
                     btSpeakerName = telemetry.device.btSpeakerName,
                     pregenTriggerRatio = settings.formatClock.pregenTriggerRatio,
                     oledBurnInProtection = settings.oledBurnInProtection,
+                    pendingShoutouts = pendingShoutouts.size,
                     onOpenSpotify = { ConsoleActions.openSpotify(context) },
                 )
             }
@@ -176,7 +181,6 @@ fun CaveFmNavHost(
                                     isCancelled = { !building },
                                 )
                             building = false
-                            buildProgress = null
                         }
                     },
                     onCancelBuild = { building = false },
@@ -211,6 +215,8 @@ fun CaveFmNavHost(
                     llm = telemetry.llm,
                     tts = telemetry.tts,
                     dsp = telemetry.dsp,
+                    spotifyPoll = telemetry.spotifyPoll,
+                    nowEpochMs = container.clock.epochMillis(),
                     slaPercent = telemetry.preGenSlaPercent,
                     offlineFallbacks = telemetry.offlineFallbacks,
                     keyMetrics = telemetry.keyMetrics,
@@ -242,11 +248,12 @@ fun CaveFmNavHost(
                     onConnectSpotify = connectSpotify,
                     onDisconnectSpotify = {
                         container.spotifyAuth.disconnect()
-                        spotifyConnected = false
                         spotifyUserName = null
                     },
                     onRequestBatteryExemption = { ConsoleActions.requestBatteryExemption(context) },
+                    onOpenAppSettings = { ConsoleActions.openAppDetails(context) },
                     onUpdateSettings = container.settingsRepo::update,
+                    onModelsChanged = container::refreshKeys,
                     onExport = container.settingsRepo::exportJson,
                     onImport = container.settingsRepo::importJson,
                     onShareDiagnostics = { ConsoleActions.shareDiagnostics(context, container) },

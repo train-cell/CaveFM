@@ -3,11 +3,14 @@ package com.cavefm.radio
 import com.cavefm.audio.dsp.BroadcastDspChain
 import com.cavefm.audio.dsp.ProceduralSfxSynth
 import com.cavefm.audio.dsp.WavCodec
+import com.cavefm.brain.GeminiHttpError
+import com.cavefm.brain.GeminiRouter
 import com.cavefm.brain.TtsGateway
 import com.cavefm.core.TimeProvider
 import com.cavefm.domain.defaults.DefaultStationBible
 import com.cavefm.domain.model.PrebuiltScript
 import com.cavefm.domain.model.SegmentType
+import kotlinx.coroutines.delay
 import java.io.File
 import kotlin.random.Random
 
@@ -33,6 +36,8 @@ class AssetFactory(
     private val apiKey: () -> String,
     private val ttsModel: () -> String,
     private val clock: TimeProvider,
+    private val routerProvider: (() -> GeminiRouter)? = null,
+    private val rpmSpacerMs: Long = 1_500L,
 ) {
     private val sfxDir get() = File(assetsRoot, "sfx")
     private val jinglesDir get() = File(assetsRoot, "jingles")
@@ -70,15 +75,23 @@ class AssetFactory(
         val scripts =
             DefaultStationBible.stingers + DefaultStationBible.parodySkits +
                 DefaultStationBible.offlineFallbacks
+        if (apiKey().isBlank()) {
+            onProgress("SFX 3/3 ready — add Gemini key for voice assets", 3, 3)
+            return counts()
+        }
         val total = 3 + scripts.size
+        var failed = 0
         scripts.forEach { script ->
             if (isCancelled()) return counts()
             val file = fileFor(script)
             if (file == null || !file.exists()) {
-                runCatching { render(script) }
+                val res = runCatching { render(script) }
+                if (res.isFailure) failed++
+                if (rpmSpacerMs > 0L) delay(rpmSpacerMs)
             }
             done++
-            onProgress("${script.title} $done/$total", done, total)
+            val suffix = if (failed > 0) " ($failed failed)" else ""
+            onProgress("${script.title} $done/$total$suffix", done, total)
         }
         return counts()
     }
@@ -96,8 +109,15 @@ class AssetFactory(
         val voice = persona?.voiceName ?: DEFAULT_VOICE
         val directorNote = persona?.directorsNote.orEmpty()
         val caller = script.callerVoiceName
-        val audio = tts.synthesize(apiKey(), ttsModel(), directorNote, script.text, voice, caller)
-        var mastered = BroadcastDspChain.process(audio.samples, audio.sampleRate, script.fxPreset)
+        val router = routerProvider?.invoke()
+        val audio =
+            if (router != null) {
+                synthesizeViaRouter(router, directorNote, script.text, voice, caller)
+            } else {
+                tts.synthesize(apiKey(), ttsModel(), directorNote, script.text, voice, caller)
+            }
+        var mastered = BroadcastDspChain.trimSilenceAndFade(audio.samples, audio.sampleRate)
+        mastered = BroadcastDspChain.process(mastered, audio.sampleRate, script.fxPreset)
         if (script.segmentType == SegmentType.PARODY_SKIT) {
             mastered = BroadcastDspChain.mixWithBed(mastered, ambientBed(audio.sampleRate), audio.sampleRate)
         }
@@ -107,6 +127,27 @@ class AssetFactory(
         }
         writeWav(file, mastered, audio.sampleRate)
         return file
+    }
+
+    private suspend fun synthesizeViaRouter(
+        router: GeminiRouter,
+        directorNote: String,
+        text: String,
+        voice: String,
+        caller: String?,
+    ): com.cavefm.brain.TtsAudio {
+        while (true) {
+            val sel = router.selectTts()
+            try {
+                val audio = tts.synthesize(sel.key.apiKey, sel.model, directorNote, text, voice, caller)
+                router.recordSuccess(sel.key.keyId, sel.model)
+                return audio
+            } catch (e: GeminiHttpError) {
+                router.recordError(sel.key.keyId, sel.model, e.code, e.body)
+            } catch (e: Exception) {
+                router.recordIoError(sel.key.keyId, sel.model)
+            }
+        }
     }
 
     private fun fileFor(script: PrebuiltScript): File? =

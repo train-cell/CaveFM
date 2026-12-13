@@ -1,7 +1,9 @@
 package com.cavefm.audio.dsp
 
 import com.cavefm.domain.model.FxPreset
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.pow
@@ -66,19 +68,46 @@ object BroadcastDspChain {
         return out
     }
 
-    /** Dual-tap cave slapback: 45 ms @ 0.22 + 90 ms @ 0.12. */
+    /** Dual-tap cave slapback: 45 ms @ 0.22 + 90 ms @ 0.12 (preserves tail). */
     private fun slapbackDelay(
         samples: FloatArray,
         sampleRate: Int,
     ): FloatArray {
         val tap1 = (0.045 * sampleRate).roundToInt()
         val tap2 = (0.090 * sampleRate).roundToInt()
-        val out = FloatArray(samples.size)
-        for (i in samples.indices) {
-            var v = samples[i]
-            if (i >= tap1) v += samples[i - tap1] * 0.22f
-            if (i >= tap2) v += samples[i - tap2] * 0.12f
+        val out = FloatArray(samples.size + tap2)
+        for (i in out.indices) {
+            var v = if (i < samples.size) samples[i] else 0f
+            if (i >= tap1 && i - tap1 < samples.size) v += samples[i - tap1] * 0.22f
+            if (i >= tap2 && i - tap2 < samples.size) v += samples[i - tap2] * 0.12f
             out[i] = v
+        }
+        return out
+    }
+
+    /**
+     * Trims dead leading/trailing TTS silence (below -48 dBFS) while preserving
+     * a 40 ms breath pad and applying 10 ms raised-cosine edge fades so
+     * Spotify isn't ducked over dead air and speakers never click.
+     */
+    fun trimSilenceAndFade(
+        samples: FloatArray,
+        sampleRate: Int,
+    ): FloatArray {
+        if (samples.isEmpty()) return samples
+        val threshold = 0.004f
+        val first = samples.indexOfFirst { abs(it) >= threshold }
+        if (first < 0) return samples
+        val last = samples.indexOfLast { abs(it) >= threshold }
+        val pad = (0.040 * sampleRate).roundToInt()
+        val start = (first - pad).coerceAtLeast(0)
+        val end = (last + pad).coerceAtMost(samples.lastIndex)
+        val out = samples.copyOfRange(start, end + 1)
+        val fade = (0.010 * sampleRate).roundToInt().coerceAtMost(out.size / 2)
+        for (i in 0 until fade) {
+            val w = (0.5 * (1.0 - cos(PI * i / fade))).toFloat()
+            out[i] *= w
+            out[out.lastIndex - i] *= w
         }
         return out
     }
@@ -119,15 +148,20 @@ object BroadcastDspChain {
         val duckGain = 10.0.pow(bedDuckDb.toDouble() / 20.0).toFloat()
         val attack = exp(-1.0 / (0.05 * sampleRate))
         val release = exp(-1.0 / (0.3 * sampleRate))
+        val gainSmoothAttack = exp(-1.0 / (0.03 * sampleRate)).toFloat()
+        val gainSmoothRelease = exp(-1.0 / (0.25 * sampleRate)).toFloat()
         val out = FloatArray(total)
         var env = 0.0
+        var smoothGain = 1.0f
         for (i in 0 until total) {
             val v = if (i < voice.size) voice[i] else 0f
             val absV = abs(v.toDouble())
             val coeff = if (absV > env) attack else release
             env = coeff * env + (1 - coeff) * absV
-            val duck = if (env > 0.01) duckGain else 1.0f
-            out[i] = v + bedLooped[i] * duck
+            val targetGain = if (env > 0.01) duckGain else 1.0f
+            val gCoeff = if (targetGain < smoothGain) gainSmoothAttack else gainSmoothRelease
+            smoothGain = gCoeff * smoothGain + (1f - gCoeff) * targetGain
+            out[i] = v + bedLooped[i] * smoothGain
         }
         return DynamicsProcessor.limit(out)
     }

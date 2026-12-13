@@ -90,7 +90,11 @@ object FormatClock {
                     nextDjBreakTarget = newBreakTarget(),
                     liveBreaksAired = state.liveBreaksAired + 1,
                 )
-            SegmentType.OFFLINE_FALLBACK -> state
+            SegmentType.OFFLINE_FALLBACK ->
+                state.copy(
+                    tracksSinceDjBreak = 0,
+                    nextDjBreakTarget = newBreakTarget(),
+                )
         }
 
     fun newsDue(

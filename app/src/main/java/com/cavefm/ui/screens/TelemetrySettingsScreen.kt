@@ -44,6 +44,8 @@ fun TelemetrySettingsScreen(
     llm: LatencyStats,
     tts: LatencyStats,
     dsp: LatencyStats,
+    spotifyPoll: LatencyStats,
+    nowEpochMs: Long,
     slaPercent: Float,
     offlineFallbacks: Int,
     keyMetrics: List<KeyModelMetrics>,
@@ -60,7 +62,9 @@ fun TelemetrySettingsScreen(
     onConnectSpotify: () -> Unit,
     onDisconnectSpotify: () -> Unit,
     onRequestBatteryExemption: () -> Unit,
+    onOpenAppSettings: () -> Unit,
     onUpdateSettings: ((StationSettings) -> StationSettings) -> Unit,
+    onModelsChanged: () -> Unit,
     onExport: () -> String,
     onImport: (String) -> Boolean,
     onShareDiagnostics: () -> Unit,
@@ -77,7 +81,7 @@ fun TelemetrySettingsScreen(
 
         StudioCard {
             Text("S22 HARDWARE", style = MaterialTheme.typography.labelLarge, color = TextMuted)
-            KeyValue("Battery", "${device.batteryPct}%${if (device.isCharging) " ⚡" else ""}")
+            KeyValue("Battery", "${device.batteryPct}% • ${device.chargingSource}")
             val tempColor =
                 when {
                     device.batteryTempC >= 42f -> BroadcastCrimson
@@ -92,18 +96,23 @@ fun TelemetrySettingsScreen(
             KeyValue("Breaks Cache", "${device.cacheMb} MB / ${device.cacheFiles} files")
             KeyValue("Uptime", "${device.uptimeSec / 3600}h ${(device.uptimeSec % 3600) / 60}m")
             device.btSpeakerName?.let { KeyValue("BT Speaker", it, MonitoringEmerald) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = onClearCache) { Text("Clear Audio Cache") }
-                TextButton(onClick = onRequestBatteryExemption) { Text("Doze Exemption") }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = onClearCache) { Text("Clear Cache") }
+                TextButton(onClick = onRequestBatteryExemption) { Text("Doze") }
+                TextButton(onClick = onOpenAppSettings) { Text("App Battery") }
             }
         }
 
         StudioCard {
             Text("GEMINI KEY & MODEL HEALTH", style = MaterialTheme.typography.labelLarge, color = TextMuted)
             keyMetrics.forEach { m ->
+                val cdSec = ((m.cooldownUntilEpochMs - nowEpochMs) / 1000L).coerceAtLeast(0L)
+                val status = if (cdSec > 0L) "CD ${cdSec}s" else "OK"
+                val color = if (cdSec > 0L) ArmedAmber else MonitoringEmerald
                 KeyValue(
                     "${m.keyId} / ${m.modelName}",
-                    "ok ${m.successCount} • 429m ${m.error429Rpm} • 429d ${m.error429Rpd} • err ${m.errorOther}",
+                    "$status • ok ${m.successCount} • 429m ${m.error429Rpm} • 429d ${m.error429Rpd}",
+                    color,
                 )
             }
             verifyResults.forEach { r ->
@@ -120,6 +129,7 @@ fun TelemetrySettingsScreen(
             KeyValue("LLM p50 / p95", "${llm.p50} / ${llm.p95} ms")
             KeyValue("TTS p50 / p95", "${tts.p50} / ${tts.p95} ms")
             KeyValue("DSP p50 / p95", "${dsp.p50} / ${dsp.p95} ms")
+            KeyValue("Spotify Poll p50 / p95", "${spotifyPoll.p50} / ${spotifyPoll.p95} ms")
             KeyValue("Zero-Dead-Air SLA", "${String.format(Locale.US, "%.1f", slaPercent)}%", MonitoringEmerald)
             KeyValue("Offline Fallbacks", "$offlineFallbacks")
         }
@@ -170,6 +180,7 @@ fun TelemetrySettingsScreen(
         SettingsTuningSection(
             settings = settings,
             onUpdateSettings = onUpdateSettings,
+            onModelsChanged = onModelsChanged,
             onExport = onExport,
             onImport = onImport,
             onShareDiagnostics = onShareDiagnostics,

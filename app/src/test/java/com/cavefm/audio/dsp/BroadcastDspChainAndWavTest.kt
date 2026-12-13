@@ -25,7 +25,8 @@ class BroadcastDspChainAndWavTest {
             val input = testSignal(fs, fs / 4)
             FxPreset.entries.forEach { preset ->
                 val out = BroadcastDspChain.process(input, fs, preset)
-                assertEquals("Frame count changed for $preset@$fs", input.size, out.size)
+                val expectedSize = if (preset == FxPreset.STINGER_CAVE_FX) input.size + (0.090 * fs).toInt() else input.size
+                assertEquals("Unexpected frame count for $preset@$fs", expectedSize, out.size)
                 assertTrue("$preset@$fs produced NaN/Inf", out.all { it.isFinite() })
                 assertTrue("$preset@$fs exceeded -1.5 dBFS ceiling", out.all { abs(it) <= 0.842f })
                 val rmsDb = 20 * log10(max(rms(out, 0), 1e-12))
@@ -97,6 +98,24 @@ class BroadcastDspChainAndWavTest {
         val loudDuring = rms(loudMix, from)
         assertTrue("Bed not ducked under voice: silent=$silentDuring loud=$loudDuring", loudDuring < silentDuring)
         assertTrue(loudMix.all { it.isFinite() && abs(it) <= 0.842f })
+    }
+
+    @Test
+    fun trimSilenceRemovesDeadAirAndSlapbackPreservesTail() {
+        val sr = 24_000
+        val padded = FloatArray(sr * 2)
+        val speechStart = sr / 2
+        val speechEnd = sr
+        for (i in speechStart until speechEnd) {
+            padded[i] = 0.4f * kotlin.math.sin(2.0 * Math.PI * 440.0 * i / sr).toFloat()
+        }
+        val trimmed = BroadcastDspChain.trimSilenceAndFade(padded, sr)
+        assertTrue("expected dead silence trimmed: ${trimmed.size}", trimmed.size < padded.size / 2)
+        assertTrue("fade-in edge must be silent", kotlin.math.abs(trimmed.first()) < 0.01f)
+        assertTrue("fade-out edge must be silent", kotlin.math.abs(trimmed.last()) < 0.01f)
+
+        val stinger = BroadcastDspChain.process(trimmed, sr, FxPreset.STINGER_CAVE_FX)
+        assertTrue("slapback tail should extend buffer", stinger.size > trimmed.size)
     }
 
     private fun rms(

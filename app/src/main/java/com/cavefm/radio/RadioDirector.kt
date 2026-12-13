@@ -13,12 +13,13 @@ import com.cavefm.domain.model.StationSettings
 import com.cavefm.domain.model.TrackInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.time.ZoneId
 import kotlin.random.Random
@@ -51,33 +52,35 @@ class RadioDirector(
     private var lastTrackId: String? = null
     private var lastProgressMs: Long = 0L
     private var lastPregenTrackId: String? = null
-    private var lastPersonaName: String? = null
+    private var lastScheduledPersonaName: String? = null
     private var manualSegment: FormatClockDecision? = null
+    private var manualImmediate: Boolean = false
     private var broadcasterOverride: String? = null
+    private val wakeSignal = Channel<Unit>(Channel.CONFLATED)
     private var loopJob: Job? = null
     private var preGenJob: Job? = null
 
     fun setMuted(muted: Boolean) = _state.update { it.copy(muted = muted) }
 
-    /** Seeds the format-clock counters (tests, or future state restore). */
     fun seedFormatClock(state: FormatClockState) {
         clockState = state
     }
 
     fun setBroadcasterOverride(name: String?) {
         broadcasterOverride = name
+        wakeSignal.trySend(Unit)
     }
 
-    fun forceBreak() {
-        manualSegment = FormatClockDecision(SegmentType.TRACK_BRIDGE, false)
-    }
+    fun forceBreak() = triggerImmediate(SegmentType.TRACK_BRIDGE)
 
-    fun dropStinger() {
-        manualSegment = FormatClockDecision(SegmentType.STINGER, false)
-    }
+    fun dropStinger() = triggerImmediate(SegmentType.STINGER)
 
-    fun playSkit() {
-        manualSegment = FormatClockDecision(SegmentType.PARODY_SKIT, false)
+    fun playSkit() = triggerImmediate(SegmentType.PARODY_SKIT)
+
+    private fun triggerImmediate(segment: SegmentType) {
+        manualSegment = FormatClockDecision(segment, false)
+        manualImmediate = true
+        wakeSignal.trySend(Unit)
     }
 
     fun start() {
@@ -90,9 +93,8 @@ class RadioDirector(
                     val baseSec =
                         settingsRepo.settings.value.formatClock.pollIntervalSec
                             .coerceAtLeast(1)
-                    val isPlaying = _state.value.currentTrack?.isPlaying == true
-                    val sleepSec = if (isPlaying) baseSec else maxOf(baseSec, IDLE_POLL_SEC)
-                    delay(sleepSec * 1000L)
+                    val sleepSec = if (_state.value.currentTrack?.isPlaying == true) baseSec else maxOf(baseSec, IDLE_POLL_SEC)
+                    withTimeoutOrNull(sleepSec * 1000L) { wakeSignal.receive() }
                 }
             }
     }
@@ -142,19 +144,28 @@ class RadioDirector(
                 return
             }
             if (armed == null && _state.value.phase == DirectorPhase.PRE_GENERATING) {
+                preGenJob?.cancel()
+                preGenJob = null
+                _state.update { it.copy(phase = DirectorPhase.MONITORING) }
                 telemetry?.recordPregenMissedDeadline()
             }
         }
 
-        if (persona != null && lastPersonaName != null && persona.name != lastPersonaName) {
-            persona.assignedPlaylistUri?.let { uri -> runCatching { music.playContext(uri) } }
+        val scheduledPersona = resolvePersona(settings, allowOverride = false)
+        if (broadcasterOverride == null &&
+            scheduledPersona != null &&
+            lastScheduledPersonaName != null &&
+            scheduledPersona.name != lastScheduledPersonaName
+        ) {
+            scheduledPersona.assignedPlaylistUri?.let { uri -> runCatching { music.playContext(uri) } }
             manualSegment = FormatClockDecision(SegmentType.SHIFT_HANDOVER, false)
+            manualImmediate = false
         }
-        lastPersonaName = persona?.name
+        lastScheduledPersonaName = scheduledPersona?.name
 
         manualSegment?.let { decision ->
             if (_state.value.phase != DirectorPhase.PRE_GENERATING && _state.value.phase != DirectorPhase.ON_AIR) {
-                startPreGen(decision, track, nextQueued, settings, persona)
+                startPreGen(decision, track, nextQueued, settings, persona, fireImmediately = manualImmediate)
             }
             return
         }
@@ -200,52 +211,45 @@ class RadioDirector(
         nextTrack: TrackInfo?,
         settings: StationSettings,
         persona: DjPersona?,
+        fireImmediately: Boolean = false,
     ) {
         manualSegment = null
+        manualImmediate = false
         _state.update { it.copy(phase = DirectorPhase.PRE_GENERATING) }
         preGenJob =
             scope.launch {
-                val shoutout = shoutouts.pending().firstOrNull()
-                var newsTitle: String? = null
+                val shoutout = if (decision.segment == SegmentType.LISTENER_SHOUTOUT) shoutouts.pending().firstOrNull() else null
                 val pregenStart = clock.epochMillis()
-                val artifact =
+                val activePersona = persona ?: DjPersona(name = "Cave FM", subtitle = "Automated")
+                val (artifact, newsTitle) =
                     runCatching {
-                        val history =
-                            BroadcastHistoryHelper.recentAvoidHistory(
-                                logDao,
-                                settings.formatClock.antiRepetitionHistory,
-                                settings.timezone,
-                            )
-                        val ctx =
-                            context.snapshot(
-                                segment = decision.segment,
-                                shiftId = persona?.name?.lowercase() ?: "auto",
-                                djName = persona?.name ?: "Cave FM",
-                                prevTrack = track?.displayName,
-                                nextTrack = nextTrack?.displayName,
-                                shoutout = shoutout?.let { "${it.sender}: ${it.message}" },
-                                avoidHistory = history,
-                            )
-                        newsTitle = ctx.news
-                        breaks.produce(BreakRequest(decision.segment, decision.twoSpeaker, persona ?: fallbackPersona(), ctx, settings))
+                        BroadcastHistoryHelper.produceLive(
+                            decision,
+                            activePersona,
+                            track,
+                            nextTrack,
+                            shoutout?.let { "${it.sender}: ${it.message}" },
+                            settings,
+                            logDao,
+                            context,
+                            breaks,
+                        )
                     }.getOrElse {
                         val fb =
                             runCatching { fallbacks.random() }.getOrNull()
                                 ?: return@launch _state.update { s -> s.copy(phase = DirectorPhase.MONITORING) }
                         _state.update { it.copy(offlineFallbacks = it.offlineFallbacks + 1) }
                         telemetry?.recordOfflineFallback()
-                        fb
+                        fb to null
                     }
                 telemetry?.recordTotalPregen(clock.epochMillis() - pregenStart)
-                val armed =
-                    BroadcastHistoryHelper.toArmedBreak(
-                        artifact = artifact,
-                        track = track,
-                        shoutoutId = if (decision.segment == SegmentType.LISTENER_SHOUTOUT) shoutout?.id else null,
-                        newsTitle = newsTitle,
-                    )
-                _state.update { it.copy(phase = DirectorPhase.ARMED, armed = armed) }
-                telemetry?.recordPregenHit()
+                val armed = BroadcastHistoryHelper.toArmedBreak(artifact, track, shoutout?.id, newsTitle)
+                if (fireImmediately) {
+                    fireArmed(armed, settings, newTrackName = track?.displayName)
+                } else {
+                    _state.update { it.copy(phase = DirectorPhase.ARMED, armed = armed) }
+                    telemetry?.recordPregenHit()
+                }
             }
     }
 
@@ -271,15 +275,18 @@ class RadioDirector(
         _state.update { it.copy(phase = DirectorPhase.MONITORING, lastQuote = armed.transcript) }
     }
 
-    private suspend fun resolvePersona(settings: StationSettings): DjPersona? {
+    private suspend fun resolvePersona(
+        settings: StationSettings,
+        allowOverride: Boolean = true,
+    ): DjPersona? {
         val all = runCatching { personas.all() }.getOrDefault(emptyList()).filter { it.enabled }
         if (all.isEmpty()) return null
-        broadcasterOverride?.let { name -> all.firstOrNull { it.name == name }?.let { return it } }
+        if (allowOverride) {
+            broadcasterOverride?.let { name -> all.firstOrNull { it.name == name }?.let { return it } }
+        }
         val hour = clock.now(ZoneId.of(settings.timezone)).hour
         return all.firstOrNull { it.isActiveAt(hour) } ?: all.firstOrNull { it.isDefault } ?: all.first()
     }
-
-    private fun fallbackPersona(): DjPersona = DjPersona(name = "Cave FM", subtitle = "Automated")
 
     companion object {
         const val IDLE_POLL_SEC = 15

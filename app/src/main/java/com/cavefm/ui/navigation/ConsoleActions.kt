@@ -147,4 +147,12 @@ internal object ConsoleActions {
             )
         }
     }
+
+    fun openAppDetails(context: Context) {
+        runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()),
+            )
+        }
+    }
 }

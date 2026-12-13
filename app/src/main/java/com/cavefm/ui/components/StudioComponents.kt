@@ -220,12 +220,20 @@ fun AlertBanner(
     val top = alerts.firstOrNull() ?: return
     val text =
         when (top) {
+            is StationAlert.ThermalCritical -> "THERMAL CRITICAL: ${String.format(Locale.US, "%.1f", top.tempC)}°C — unplug charger now!"
             is StationAlert.ThermalWarning -> "THERMAL WARNING: ${String.format(Locale.US, "%.1f", top.tempC)}°C — switch to slow charger"
             is StationAlert.DiskLow -> "LOW DISK SPACE: ${top.freeMb} MB free"
             is StationAlert.KeyInvalid -> "GEMINI KEY QUARANTINED: ${top.keyId}"
             is StationAlert.AllProvidersExhausted -> "ALL AI PROVIDERS EXHAUSTED (${top.attempts} attempts)"
+            is StationAlert.BluetoothDisconnected -> "BT SPEAKER DISCONNECTED — voice output halted"
+            is StationAlert.SpotifyReauthRequired -> "SPOTIFY REAUTH REQUIRED — reconnect in System"
         }
-    val tint = if (top is StationAlert.ThermalWarning || top is StationAlert.KeyInvalid) BroadcastCrimson else ArmedAmber
+    val tint =
+        if (top is StationAlert.ThermalCritical || top is StationAlert.ThermalWarning || top is StationAlert.KeyInvalid) {
+            BroadcastCrimson
+        } else {
+            ArmedAmber
+        }
     Surface(
         color = tint.copy(alpha = 0.18f),
         modifier = Modifier.fillMaxWidth().clickable(onClick = onInspect),

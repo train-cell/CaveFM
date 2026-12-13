@@ -99,10 +99,12 @@ fun KioskDisplay(
                 }
                 Text(track.displayName, fontSize = 18.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (track.durationMs > 0) {
+                    val liveProgressMs = rememberInterpolatedProgressMs(track)
+                    val fraction = (liveProgressMs.toFloat() / track.durationMs).coerceIn(0f, 1f)
                     val trigger = pregenTriggerRatio.coerceIn(0.05f, 0.95f)
                     Box(Modifier.fillMaxWidth(0.85f).height(10.dp)) {
                         LinearProgressIndicator(
-                            progress = { track.progressRatio },
+                            progress = { fraction },
                             modifier = Modifier.fillMaxWidth().height(5.dp).align(Alignment.CenterStart),
                             color = GlacialCyan,
                             trackColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -115,7 +117,7 @@ fun KioskDisplay(
                         }
                     }
                     Row(Modifier.fillMaxWidth(0.85f), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(formatClock(track.progressMs), fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = TextMuted)
+                        Text(formatClock(liveProgressMs), fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = TextMuted)
                         Text(formatClock(track.durationMs), fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = TextMuted)
                     }
                 }

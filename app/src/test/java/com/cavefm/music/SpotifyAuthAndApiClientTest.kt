@@ -170,4 +170,36 @@ class SpotifyAuthAndApiClientTest {
                 assertFalse("deprecated endpoint hit: $path", path.contains("top-tracks"))
             }
         }
+
+    @Test
+    fun pkceStateAndConnectedFlowSurviveProcessRecreationAndInvalidGrant() =
+        runTest {
+            storage.spotifyClientId = "cid_live"
+            val firstAuth = SpotifyAuthManager(http, storage, clock, server.url("/api/token").toString())
+            assertFalse(firstAuth.connected.value)
+            firstAuth.authUrl(state = "csrf_999")
+            val savedVerifier = firstAuth.pendingVerifier
+
+            // Simulate process death: brand new SpotifyAuthManager over the same SecureStorage.
+            val recreated = SpotifyAuthManager(http, storage, clock, server.url("/api/token").toString())
+            assertTrue(recreated.verifyState("csrf_999"))
+            assertFalse(recreated.verifyState("wrong_state"))
+
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(200)
+                    .setBody("""{"access_token":"tok_new","refresh_token":"ref_new","expires_in":3600}"""),
+            )
+            assertTrue(recreated.exchangeCode("auth_code_123"))
+            assertTrue(recreated.connected.value)
+            assertFalse(recreated.reauthRequired.value)
+            val body = server.takeRequest().body.readUtf8()
+            assertTrue(body.contains("code_verifier=$savedVerifier"))
+
+            // Invalid grant clears tokens and raises reauthRequired.
+            server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":"invalid_grant"}"""))
+            assertFalse(recreated.refresh())
+            assertFalse(recreated.connected.value)
+            assertTrue(recreated.reauthRequired.value)
+        }
 }

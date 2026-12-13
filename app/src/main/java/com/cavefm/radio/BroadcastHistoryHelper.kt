@@ -85,4 +85,29 @@ internal object BroadcastHistoryHelper {
             durationSec = armed.durationSec,
             audioFilePath = armed.filePath,
         )
+
+    suspend fun produceLive(
+        decision: FormatClockDecision,
+        persona: com.cavefm.domain.model.DjPersona,
+        track: com.cavefm.domain.model.TrackInfo?,
+        nextTrack: com.cavefm.domain.model.TrackInfo?,
+        shoutoutText: String?,
+        settings: com.cavefm.domain.model.StationSettings,
+        logDao: BroadcastLogDao,
+        context: ContextProvider,
+        breaks: BreakFactory,
+    ): Pair<BreakArtifact, String?> {
+        val history = recentAvoidHistory(logDao, settings.formatClock.antiRepetitionHistory, settings.timezone)
+        val ctx =
+            context.snapshot(
+                decision.segment,
+                persona.name.lowercase(),
+                persona.name,
+                track?.displayName,
+                nextTrack?.displayName,
+                shoutoutText,
+                history,
+            )
+        return breaks.produce(BreakRequest(decision.segment, decision.twoSpeaker, persona, ctx, settings)) to ctx.news
+    }
 }

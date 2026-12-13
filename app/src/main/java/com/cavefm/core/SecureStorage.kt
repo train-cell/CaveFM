@@ -179,6 +179,14 @@ class SecureStorage(
         get() = store.getString(KEY_SPOTIFY_EXPIRES_AT)?.let { decryptToString(it).toLongOrNull() } ?: 0L
         set(value) = putOrRemove(KEY_SPOTIFY_EXPIRES_AT, value.toString())
 
+    var spotifyPendingVerifier: String
+        get() = store.getString(KEY_SPOTIFY_PKCE_VERIFIER)?.let { decryptToString(it) } ?: ""
+        set(value) = putOrRemove(KEY_SPOTIFY_PKCE_VERIFIER, value)
+
+    var spotifyPendingState: String
+        get() = store.getString(KEY_SPOTIFY_PKCE_STATE)?.let { decryptToString(it) } ?: ""
+        set(value) = putOrRemove(KEY_SPOTIFY_PKCE_STATE, value)
+
     /** Every live secret, used to register them with the [SecretRedactor]. */
     fun allSecrets(): List<String> =
         buildList {
@@ -210,6 +218,8 @@ class SecureStorage(
         const val KEY_SPOTIFY_ACCESS_TOKEN = "spotify_access_token"
         const val KEY_SPOTIFY_REFRESH_TOKEN = "spotify_refresh_token"
         const val KEY_SPOTIFY_EXPIRES_AT = "spotify_token_expires_at"
+        const val KEY_SPOTIFY_PKCE_VERIFIER = "spotify_pkce_verifier"
+        const val KEY_SPOTIFY_PKCE_STATE = "spotify_pkce_state"
 
         fun fromContext(context: Context): SecureStorage =
             SecureStorage(

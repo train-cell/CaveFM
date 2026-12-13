@@ -9,6 +9,7 @@ import android.media.AudioTrack
 import com.cavefm.domain.model.AudioDuckMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -57,7 +58,7 @@ class AndroidAudioPlayer(
     private val music: MusicControl? = null,
     private val duckModeProvider: () -> AudioDuckMode = { AudioDuckMode.NATIVE_AUDIO_FOCUS_DUCK },
     private val duckSettleMs: Long = 180,
-    private val sleeper: (Long) -> Unit = { Thread.sleep(it) },
+    private val sleeper: suspend (Long) -> Unit = { delay(it) },
 ) : AudioPlayer {
     constructor(
         focus: FocusController,
@@ -65,7 +66,7 @@ class AndroidAudioPlayer(
         music: MusicControl? = null,
         duckMode: AudioDuckMode,
         duckSettleMs: Long = 180,
-        sleeper: (Long) -> Unit = { Thread.sleep(it) },
+        sleeper: suspend (Long) -> Unit = { delay(it) },
     ) : this(focus, sinkFactory, music, { duckMode }, duckSettleMs, sleeper)
 
     private val _rmsLevel = MutableSharedFlow<Float>(extraBufferCapacity = 128)

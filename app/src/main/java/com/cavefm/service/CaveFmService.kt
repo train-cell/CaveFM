@@ -25,6 +25,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 
 /**
@@ -47,6 +48,7 @@ class CaveFmService : Service() {
             ) {
                 if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
                     container.player.stopActive()
+                    container.recordBluetoothDisconnected()
                     container.logger.w("Bluetooth/audio output became noisy — halted active voice playback")
                 }
             }
@@ -80,7 +82,9 @@ class CaveFmService : Service() {
         )
         noisyRegistered = true
         serviceScope.launch {
-            container.director.state.collect { state -> updateNotification(state) }
+            container.director.state
+                .distinctUntilChangedBy { listOf(it.phase, it.activePersona?.name, it.currentTrack?.id, it.muted) }
+                .collect { state -> updateNotification(state) }
         }
         container.director.start()
     }
