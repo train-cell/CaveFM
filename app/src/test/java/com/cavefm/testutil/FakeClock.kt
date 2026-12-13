@@ -7,14 +7,14 @@ import java.time.ZonedDateTime
 import java.util.concurrent.atomic.AtomicLong
 
 /** Deterministic clock for TDD: advance time explicitly, never sleep. */
-class FakeClock(startEpochMs: Long = DEFAULT_START_EPOCH_MS) : TimeProvider {
-
+class FakeClock(
+    startEpochMs: Long = DEFAULT_START_EPOCH_MS,
+) : TimeProvider {
     private val nowEpochMs = AtomicLong(startEpochMs)
 
     override fun epochMillis(): Long = nowEpochMs.get()
 
-    override fun now(zone: ZoneId): ZonedDateTime =
-        Instant.ofEpochMilli(nowEpochMs.get()).atZone(zone)
+    override fun now(zone: ZoneId): ZonedDateTime = Instant.ofEpochMilli(nowEpochMs.get()).atZone(zone)
 
     fun advanceBy(millis: Long) {
         nowEpochMs.addAndGet(millis)

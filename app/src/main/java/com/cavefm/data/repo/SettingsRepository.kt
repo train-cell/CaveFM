@@ -14,7 +14,11 @@ import kotlinx.serialization.json.Json
 class SettingsRepository(
     private val store: KeyValueStore,
 ) {
-    private val json = Json { ignoreUnknownKeys = true; prettyPrint = false }
+    private val json =
+        Json {
+            ignoreUnknownKeys = true
+            prettyPrint = false
+        }
 
     private val _settings = MutableStateFlow(load())
     val settings: StateFlow<StationSettings> = _settings.asStateFlow()
@@ -29,9 +33,10 @@ class SettingsRepository(
 
     /** Returns true when the payload parsed and was applied. */
     fun importJson(payload: String): Boolean {
-        val parsed = runCatching {
-            json.decodeFromString(StationSettings.serializer(), payload)
-        }.getOrNull() ?: return false
+        val parsed =
+            runCatching {
+                json.decodeFromString(StationSettings.serializer(), payload)
+            }.getOrNull() ?: return false
         _settings.value = parsed
         store.putString(KEY_SETTINGS, payload)
         return true

@@ -6,13 +6,20 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /** An opaque BYOK key slot; the raw key never enters metrics, DB, UI or logs. */
-data class KeySlot(val keyId: String, val apiKey: String)
+data class KeySlot(
+    val keyId: String,
+    val apiKey: String,
+)
 
 /** Outcome of a router selection attempt. */
-data class RouterSelection(val key: KeySlot, val model: String)
+data class RouterSelection(
+    val key: KeySlot,
+    val model: String,
+)
 
-class AllProvidersExhaustedException(val attempts: Int) :
-    RuntimeException("All Gemini providers exhausted after $attempts attempts")
+class AllProvidersExhaustedException(
+    val attempts: Int,
+) : RuntimeException("All Gemini providers exhausted after $attempts attempts")
 
 /**
  * BYOK key pool + model fallback cascade with a per-(key, model) cooldown
@@ -56,10 +63,16 @@ class GeminiRouter(
         throw AllProvidersExhaustedException(attempts)
     }
 
-    private fun isKeyUsable(key: KeySlot, model: String, now: Long): Boolean =
-        (keyQuarantine[key.keyId] ?: 0L) <= now && (pairCooldown[key.keyId to model] ?: 0L) <= now
+    private fun isKeyUsable(
+        key: KeySlot,
+        model: String,
+        now: Long,
+    ): Boolean = (keyQuarantine[key.keyId] ?: 0L) <= now && (pairCooldown[key.keyId to model] ?: 0L) <= now
 
-    fun recordSuccess(keyId: String, model: String) {
+    fun recordSuccess(
+        keyId: String,
+        model: String,
+    ) {
         pairCooldown.remove(keyId to model)
     }
 
@@ -67,7 +80,12 @@ class GeminiRouter(
      * Deterministic HTTP error classification. Returns the cooldown applied
      * (0 when the error disables a model or quarantines a key instead).
      */
-    fun recordError(keyId: String, model: String, httpCode: Int, body: String): Long {
+    fun recordError(
+        keyId: String,
+        model: String,
+        httpCode: Int,
+        body: String,
+    ): Long {
         val now = clock.epochMillis()
         return when {
             httpCode == 429 && isDailyQuota(body) -> {
@@ -99,20 +117,30 @@ class GeminiRouter(
         }
     }
 
-    fun recordIoError(keyId: String, model: String): Long {
+    fun recordIoError(
+        keyId: String,
+        model: String,
+    ): Long {
         val now = clock.epochMillis()
         pairCooldown[keyId to model] = now + SERVER_COOLDOWN_MS
         return SERVER_COOLDOWN_MS
     }
 
-    fun cooldownRemaining(keyId: String, model: String, now: Long = clock.epochMillis()): Long =
-        ((pairCooldown[keyId to model] ?: 0L) - now).coerceAtLeast(0L)
+    fun cooldownRemaining(
+        keyId: String,
+        model: String,
+        now: Long = clock.epochMillis(),
+    ): Long = ((pairCooldown[keyId to model] ?: 0L) - now).coerceAtLeast(0L)
 
-    fun isModelDisabled(model: String, now: Long = clock.epochMillis()): Boolean =
-        (modelDisabledUntil[model] ?: 0L) > now
+    fun isModelDisabled(
+        model: String,
+        now: Long = clock.epochMillis(),
+    ): Boolean = (modelDisabledUntil[model] ?: 0L) > now
 
-    fun isKeyQuarantined(keyId: String, now: Long = clock.epochMillis()): Boolean =
-        (keyQuarantine[keyId] ?: 0L) > now
+    fun isKeyQuarantined(
+        keyId: String,
+        now: Long = clock.epochMillis(),
+    ): Boolean = (keyQuarantine[keyId] ?: 0L) > now
 
     /** Next 00:05 America/Los_Angeles strictly after [nowEpochMs], DST-safe. */
     private fun nextPacificMidnightPlus5(nowEpochMs: Long): Long {
@@ -136,7 +164,9 @@ class GeminiRouter(
     }
 
     sealed interface StationAlertEvent {
-        data class KeyInvalid(val keyId: String) : StationAlertEvent
+        data class KeyInvalid(
+            val keyId: String,
+        ) : StationAlertEvent
     }
 
     companion object {

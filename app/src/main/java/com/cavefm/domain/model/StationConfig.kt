@@ -58,22 +58,25 @@ data class StationSettings(
     val city: String = "Athens",
     val lat: Double = 37.9838,
     val lon: Double = 23.7275,
-    val rssFeeds: List<String> = listOf(
-        "https://www.in.gr/feed/",
-        "https://www.tanea.gr/feed/",
-    ),
+    val rssFeeds: List<String> =
+        listOf(
+            "https://www.in.gr/feed/",
+            "https://www.tanea.gr/feed/",
+        ),
     val formatClock: FormatClockConfig = FormatClockConfig(),
-    val llmModels: List<String> = listOf(
-        "gemini-3.8-flash",
-        "gemini-3.6-flash",
-        "gemini-3.5-flash-lite",
-        "gemma-4-31b-it",
-    ),
-    val ttsModels: List<String> = listOf(
-        "gemini-3.8-flash-tts",
-        "gemini-3.8-flash-lite-tts",
-        "gemini-3.1-flash-tts-preview",
-    ),
+    val llmModels: List<String> =
+        listOf(
+            "gemini-3.8-flash",
+            "gemini-3.6-flash",
+            "gemini-3.5-flash-lite",
+            "gemma-4-31b-it",
+        ),
+    val ttsModels: List<String> =
+        listOf(
+            "gemini-3.8-flash-tts",
+            "gemini-3.8-flash-lite-tts",
+            "gemini-3.1-flash-tts-preview",
+        ),
     val audio: AudioSettings = AudioSettings(),
     val batteryTempWarnC: Float = 42.0f,
     val diskFreeWarnMb: Int = 500,

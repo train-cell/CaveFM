@@ -17,6 +17,5 @@ interface TimeProvider {
 class SystemTimeProvider : TimeProvider {
     override fun epochMillis(): Long = System.currentTimeMillis()
 
-    override fun now(zone: ZoneId): ZonedDateTime =
-        Instant.ofEpochMilli(epochMillis()).atZone(zone)
+    override fun now(zone: ZoneId): ZonedDateTime = Instant.ofEpochMilli(epochMillis()).atZone(zone)
 }

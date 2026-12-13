@@ -7,14 +7,22 @@ import kotlin.random.Random
 
 /** Pure-Kotlin procedural SFX: zero external media, deterministic per seed. */
 object ProceduralSfxSynth {
-
     /** 0.28 s pink-noise static click, band-passed 600-5500 Hz, fast exp envelope. */
-    fun generateStaticClick(sampleRate: Int, seed: Long = 42): FloatArray {
+    fun generateStaticClick(
+        sampleRate: Int,
+        seed: Long = 42,
+    ): FloatArray {
         val n = (0.28 * sampleRate).toInt()
         val rnd = Random(seed)
         val out = FloatArray(n)
         // Paul Kellet pink noise filter.
-        var b0 = 0.0; var b1 = 0.0; var b2 = 0.0; var b3 = 0.0; var b4 = 0.0; var b5 = 0.0; var b6 = 0.0
+        var b0 = 0.0
+        var b1 = 0.0
+        var b2 = 0.0
+        var b3 = 0.0
+        var b4 = 0.0
+        var b5 = 0.0
+        var b6 = 0.0
         val hp = BiquadFilter.highPass(sampleRate, 600.0)
         val lp = BiquadFilter.lowPass(sampleRate, 5500.0)
         for (i in 0 until n) {
@@ -35,7 +43,10 @@ object ProceduralSfxSynth {
     }
 
     /** 0.55 s FM dial sweep with noise texture. */
-    fun generateTuningSweep(sampleRate: Int, seed: Long = 7): FloatArray {
+    fun generateTuningSweep(
+        sampleRate: Int,
+        seed: Long = 7,
+    ): FloatArray {
         val n = (0.55 * sampleRate).toInt()
         val rnd = Random(seed)
         val out = FloatArray(n)

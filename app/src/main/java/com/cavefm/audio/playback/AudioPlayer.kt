@@ -1,0 +1,20 @@
+package com.cavefm.audio.playback
+
+import kotlinx.coroutines.flow.Flow
+
+data class PlaybackResult(
+    val durationSec: Float,
+    val peak: Float,
+    val success: Boolean,
+    val errorMessage: String? = null,
+)
+
+/** Seam so the On-Air UI and tests can observe the live voice meter. */
+interface AudioPlayer {
+    suspend fun play(
+        pcm: FloatArray,
+        sampleRate: Int,
+    ): PlaybackResult
+
+    val rmsLevel: Flow<Float>
+}

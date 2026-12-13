@@ -2,21 +2,19 @@ package com.cavefm.core
 
 import com.cavefm.testutil.FakeKeyValueStore
 import com.cavefm.testutil.TestFixtures
-import java.security.SecureRandom
-import javax.crypto.KeyGenerator
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import javax.crypto.KeyGenerator
 
 /**
  * Skeptical security suite: AES-GCM round-trip, IV uniqueness, encrypted-at-rest
  * storage, secret redaction (messages + stack traces), and zero-secret exports.
  */
 class RedactedLoggerAndSecurityTest {
-
     private fun softwareCipher(): SecretCipher {
         val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
         return AesGcmSecretCipher(key)
@@ -127,7 +125,9 @@ class RedactedLoggerAndSecurityTest {
     @Test
     fun settingsExportContainsZeroSecrets() {
         val store = FakeKeyValueStore()
-        val repo = com.cavefm.data.repo.SettingsRepository(store)
+        val repo =
+            com.cavefm.data.repo
+                .SettingsRepository(store)
         val exported = repo.exportJson()
         assertFalse(exported.contains("AIza"))
         assertFalse(exported.contains("token"))

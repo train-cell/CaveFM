@@ -1,0 +1,140 @@
+package com.cavefm.music
+
+import com.cavefm.core.SecureStorage
+import com.cavefm.core.TimeProvider
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.FormBody
+import okhttp3.OkHttpClient
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
+
+/** RFC 7636 PKCE helpers (Base64URL, no padding). */
+object Pkce {
+    private val urlEncoder: Base64.Encoder = Base64.getUrlEncoder().withoutPadding()
+
+    fun newVerifier(): String {
+        val bytes = ByteArray(64)
+        SecureRandom().nextBytes(bytes)
+        return urlEncoder.encodeToString(bytes)
+    }
+
+    fun challengeFrom(verifier: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII))
+        return urlEncoder.encodeToString(digest)
+    }
+}
+
+/**
+ * OAuth2 Authorization Code + PKCE manager. Access tokens auto-refresh 60s
+ * before expiry behind a Mutex so concurrent API calls never double-refresh.
+ * No client secret is ever embedded (PKCE public client).
+ */
+class SpotifyAuthManager(
+    private val http: OkHttpClient,
+    private val storage: SecureStorage,
+    private val clock: TimeProvider,
+    private val tokenUrl: String = "https://accounts.spotify.com/api/token",
+    private val authorizeUrl: String = "https://accounts.spotify.com/authorize",
+) {
+    private val mutex = Mutex()
+    private val json = Json { ignoreUnknownKeys = true }
+
+    val clientId: String get() = storage.spotifyClientId
+
+    fun isConfigured(): Boolean = clientId.isNotBlank()
+
+    fun authUrl(
+        state: String,
+        redirectUri: String = REDIRECT_URI,
+    ): String {
+        val challenge = Pkce.challengeFrom(pendingVerifier)
+        return "$authorizeUrl?client_id=$clientId&response_type=code&redirect_uri=${enc(redirectUri)}" +
+            "&scope=${enc(SCOPE)}&state=$state&code_challenge=$challenge&code_challenge_method=S256"
+    }
+
+    /** Stores the verifier so [authUrl] and [exchangeCode] share it. */
+    var pendingVerifier: String = Pkce.newVerifier()
+        private set
+
+    suspend fun exchangeCode(
+        code: String,
+        redirectUri: String = REDIRECT_URI,
+    ): Boolean =
+        mutex.withLock {
+            val form =
+                FormBody
+                    .Builder()
+                    .add("grant_type", "authorization_code")
+                    .add("code", code)
+                    .add("redirect_uri", redirectUri)
+                    .add("client_id", clientId)
+                    .add("code_verifier", pendingVerifier)
+                    .build()
+            postToken(form)
+        }
+
+    suspend fun ensureValidToken(): String? =
+        mutex.withLock {
+            val access = storage.spotifyAccessToken
+            val expiresAt = storage.spotifyTokenExpiresAtEpochSec
+            val nowSec = clock.epochMillis() / 1000
+            if (access.isNotBlank() && expiresAt - nowSec > REFRESH_MARGIN_SEC) return@withLock access
+            if (storage.spotifyRefreshToken.isBlank()) return@withLock access.ifBlank { null }
+            if (refreshLocked()) storage.spotifyAccessToken.ifBlank { null } else access.ifBlank { null }
+        }
+
+    suspend fun refresh(): Boolean = mutex.withLock { refreshLocked() }
+
+    private fun refreshLocked(): Boolean {
+        val form =
+            FormBody
+                .Builder()
+                .add("grant_type", "refresh_token")
+                .add("refresh_token", storage.spotifyRefreshToken)
+                .build()
+        return postToken(form)
+    }
+
+    private fun postToken(form: okhttp3.RequestBody): Boolean {
+        val request =
+            okhttp3.Request
+                .Builder()
+                .url(tokenUrl)
+                .post(form)
+                .build()
+        http.newCall(request).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) return false
+            val root = json.parseToJsonElement(body).jsonObject
+            storage.spotifyAccessToken = root["access_token"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val expiresIn = root["expires_in"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 3600
+            storage.spotifyTokenExpiresAtEpochSec = clock.epochMillis() / 1000 + expiresIn
+            root["refresh_token"]?.jsonPrimitive?.contentOrNull?.let {
+                if (it.isNotBlank()) storage.spotifyRefreshToken = it
+            }
+            return true
+        }
+    }
+
+    fun disconnect() {
+        storage.spotifyAccessToken = ""
+        storage.spotifyRefreshToken = ""
+        storage.spotifyTokenExpiresAtEpochSec = 0
+    }
+
+    private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+
+    companion object {
+        const val REDIRECT_URI = "cavefm://spotify-callback"
+        const val SCOPE =
+            "user-read-playback-state user-modify-playback-state user-read-currently-playing " +
+                "playlist-read-private playlist-read-collaborative"
+        const val REFRESH_MARGIN_SEC = 60L
+    }
+}

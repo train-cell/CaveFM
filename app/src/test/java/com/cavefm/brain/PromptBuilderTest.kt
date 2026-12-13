@@ -10,7 +10,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PromptBuilderTest {
-
     private val prompts = PromptBuilder()
     private val settings = StationSettings()
     private val persona = TestFixtures.persona()
@@ -18,7 +17,7 @@ class PromptBuilderTest {
     @Test
     fun compressedRingBufferStaysUnderBudget() {
         val raw = (1..10).map { "Segment $it with a fairly long spoken transcript that goes on and on." }
-        val times = (1..10).map { "0${it}:00" }
+        val times = (1..10).map { "0$it:00" }
         val topics = (1..10).map { "topic$it" }
         val compressed = prompts.compressHistory(raw, times, topics)
         assertEquals(10, compressed.size)
@@ -40,17 +39,18 @@ class PromptBuilderTest {
 
     @Test
     fun pendingShoutoutOverridesNormalTopic() {
-        val ctx = BroadcastContext(
-            segment = SegmentType.LISTENER_SHOUTOUT,
-            shiftId = "night",
-            djName = "Echo",
-            timeLabel = "02:18",
-            weather = "11C",
-            prevTrack = null,
-            nextTrack = null,
-            news = null,
-            shoutout = "Γεια σε όλους από Περιστέρι!",
-        )
+        val ctx =
+            BroadcastContext(
+                segment = SegmentType.LISTENER_SHOUTOUT,
+                shiftId = "night",
+                djName = "Echo",
+                timeLabel = "02:18",
+                weather = "11C",
+                prevTrack = null,
+                nextTrack = null,
+                news = null,
+                shoutout = "Γεια σε όλους από Περιστέρι!",
+            )
         val user = prompts.userContext(ctx, 65)
         assertTrue(user.contains("SHOUTOUT: Γεια σε όλους από Περιστέρι!"))
         assertTrue(user.contains("SEG: listener_shoutout"))

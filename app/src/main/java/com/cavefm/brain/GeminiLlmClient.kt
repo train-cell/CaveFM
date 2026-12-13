@@ -3,10 +3,7 @@ package com.cavefm.brain
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -20,12 +17,19 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
-class GeminiHttpError(val code: Int, val body: String) :
-    Exception("Gemini HTTP $code: ${body.take(200)}")
+class GeminiHttpError(
+    val code: Int,
+    val body: String,
+) : Exception("Gemini HTTP $code: ${body.take(200)}")
 
 /** Seam for ScriptGenerator tests: a fake gateway replaces the real REST client. */
 interface LlmGateway {
-    suspend fun generate(apiKey: String, model: String, systemInstruction: String, userPrompt: String): String
+    suspend fun generate(
+        apiKey: String,
+        model: String,
+        systemInstruction: String,
+        userPrompt: String,
+    ): String
 }
 
 /**
@@ -43,37 +47,44 @@ class GeminiLlmClient(
         model: String,
         systemInstruction: String,
         userPrompt: String,
-    ): String = withContext(Dispatchers.IO) {
-        val payload = buildJsonObject {
-            putJsonArray("contents") {
-                addJsonObject {
-                    put("role", "user")
-                    putJsonArray("parts") { addJsonObject { put("text", userPrompt) } }
+    ): String =
+        withContext(Dispatchers.IO) {
+            val payload =
+                buildJsonObject {
+                    putJsonArray("contents") {
+                        addJsonObject {
+                            put("role", "user")
+                            putJsonArray("parts") { addJsonObject { put("text", userPrompt) } }
+                        }
+                    }
+                    putJsonObject("systemInstruction") {
+                        putJsonArray("parts") { addJsonObject { put("text", systemInstruction) } }
+                    }
                 }
-            }
-            putJsonObject("systemInstruction") {
-                putJsonArray("parts") { addJsonObject { put("text", systemInstruction) } }
+            val request =
+                Request
+                    .Builder()
+                    .url("$baseUrl/models/$model:generateContent")
+                    .header("x-goog-api-key", apiKey)
+                    .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                    .build()
+            http.newCall(request).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) throw GeminiHttpError(resp.code, body)
+                val text = extractText(body)
+                if (text.isBlank()) throw GeminiHttpError(resp.code, "empty candidates")
+                text
             }
         }
-        val request = Request.Builder()
-            .url("$baseUrl/models/$model:generateContent")
-            .header("x-goog-api-key", apiKey)
-            .post(payload.toString().toRequestBody("application/json".toMediaType()))
-            .build()
-        http.newCall(request).execute().use { resp ->
-            val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw GeminiHttpError(resp.code, body)
-            val text = extractText(body)
-            if (text.isBlank()) throw GeminiHttpError(resp.code, "empty candidates")
-            text
-        }
-    }
 
     private fun extractText(body: String): String {
         val root = json.parseToJsonElement(body).jsonObject
         val candidates = root["candidates"]?.jsonArray ?: return ""
         return candidates.joinToString("") { candidate ->
-            candidate.jsonObject["content"]?.jsonObject?.get("parts")?.jsonArray
+            candidate.jsonObject["content"]
+                ?.jsonObject
+                ?.get("parts")
+                ?.jsonArray
                 ?.mapNotNull { it.jsonObject["text"]?.jsonPrimitive?.contentOrNull }
                 ?.joinToString("")
                 .orEmpty()

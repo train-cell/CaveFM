@@ -1,17 +1,16 @@
 package com.cavefm.audio.dsp
 
 import com.cavefm.domain.model.FxPreset
-import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.sin
-import kotlin.random.Random
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.sin
+import kotlin.random.Random
 
 class BroadcastDspChainAndWavTest {
-
     private fun testSignal(n: Int = 4800) =
         FloatArray(n) { (sin(2 * 3.14159 * 440 * it / 24000) * 0.4 + (Random(it).nextFloat() * 2 - 1) * 0.05f).toFloat() }
 
@@ -78,7 +77,10 @@ class BroadcastDspChainAndWavTest {
         assertTrue(loudMix.all { it.isFinite() })
     }
 
-    private fun rms(x: FloatArray, from: Int): Double {
+    private fun rms(
+        x: FloatArray,
+        from: Int,
+    ): Double {
         var sum = 0.0
         var count = 0
         for (i in from until x.size) {

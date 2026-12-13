@@ -24,15 +24,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun ScreenHeading(title: String, subtitle: String? = null) {
+fun ScreenHeading(
+    title: String,
+    subtitle: String? = null,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         subtitle?.let {
@@ -42,7 +45,10 @@ fun ScreenHeading(title: String, subtitle: String? = null) {
 }
 
 @Composable
-fun SectionLabel(text: String, trailing: String? = null) {
+fun SectionLabel(
+    text: String,
+    trailing: String? = null,
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -54,7 +60,10 @@ fun SectionLabel(text: String, trailing: String? = null) {
 }
 
 @Composable
-fun StudioCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+fun StudioCard(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -65,7 +74,11 @@ fun StudioCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.(
 }
 
 @Composable
-fun KeyValue(label: String, value: String, valueColor: Color = MaterialTheme.colorScheme.onSurface) {
+fun KeyValue(
+    label: String,
+    value: String,
+    valueColor: Color = MaterialTheme.colorScheme.onSurface,
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -84,7 +97,11 @@ fun KeyValue(label: String, value: String, valueColor: Color = MaterialTheme.col
 }
 
 @Composable
-fun StatePill(label: String, active: Boolean, modifier: Modifier = Modifier) {
+fun StatePill(
+    label: String,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+) {
     val tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
     Surface(
         modifier = modifier,
@@ -104,23 +121,29 @@ fun StatePill(label: String, active: Boolean, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun MeterBars(level: Float, modifier: Modifier = Modifier, label: String = "Audio level") {
+fun MeterBars(
+    level: Float,
+    modifier: Modifier = Modifier,
+    label: String = "Audio level",
+) {
     val clamped = level.coerceIn(0f, 1f)
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(32.dp)
-            .semantics { contentDescription = "$label ${(clamped * 100).toInt()} percent" },
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .height(32.dp)
+                .semantics { contentDescription = "$label ${(clamped * 100).toInt()} percent" },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         repeat(24) { index ->
             val threshold = (index + 1).toFloat() / 24f
-            val color = when {
-                threshold > 0.88f -> MaterialTheme.colorScheme.error
-                threshold > 0.68f -> MaterialTheme.colorScheme.secondary
-                else -> MaterialTheme.colorScheme.tertiary
-            }
+            val color =
+                when {
+                    threshold > 0.88f -> MaterialTheme.colorScheme.error
+                    threshold > 0.68f -> MaterialTheme.colorScheme.secondary
+                    else -> MaterialTheme.colorScheme.tertiary
+                }
             Box(
                 Modifier
                     .weight(1f)

@@ -21,10 +21,15 @@ import androidx.room.RoomDatabase
 )
 abstract class CaveFmDatabase : RoomDatabase() {
     abstract fun broadcastLogDao(): BroadcastLogDao
+
     abstract fun keyMetricDao(): KeyMetricDao
+
     abstract fun personaDao(): PersonaDao
+
     abstract fun shoutoutDao(): ShoutoutDao
+
     abstract fun usedHeadlineDao(): UsedHeadlineDao
+
     abstract fun telemetrySampleDao(): TelemetrySampleDao
 
     companion object {

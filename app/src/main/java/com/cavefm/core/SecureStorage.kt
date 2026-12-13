@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.security.KeyStore
 import java.security.SecureRandom
 import java.util.Base64
@@ -12,9 +15,6 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 
 /**
  * Symmetric encryption abstraction. Production uses the Android Keystore
@@ -34,8 +34,9 @@ interface SecretCipher {
 }
 
 /** Pure-JCE AES-256-GCM cipher used by unit tests and as the fallback path. */
-class AesGcmSecretCipher(private val key: SecretKey) : SecretCipher {
-
+class AesGcmSecretCipher(
+    private val key: SecretKey,
+) : SecretCipher {
     constructor(rawKey: ByteArray) : this(SecretKeySpec(rawKey, "AES"))
 
     override fun encrypt(plaintext: ByteArray): ByteArray {
@@ -62,19 +63,20 @@ class AesGcmSecretCipher(private val key: SecretKey) : SecretCipher {
 class AndroidKeystoreSecretCipher(
     private val alias: String = ALIAS_MASTER_KEY,
 ) : SecretCipher {
-
     private fun masterKey(): SecretKey {
         val keystore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (keystore.getKey(alias, null) as? SecretKey)?.let { return it }
-        val spec = KeyGenParameterSpec.Builder(
-            alias,
-            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-        )
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setKeySize(256)
-            .build()
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        val spec =
+            KeyGenParameterSpec
+                .Builder(
+                    alias,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+        return KeyGenerator
+            .getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
             .apply { init(spec) }
             .generateKey()
     }
@@ -103,13 +105,25 @@ class AndroidKeystoreSecretCipher(
 /** Minimal key/value persistence abstraction (SharedPreferences in production). */
 interface KeyValueStore {
     fun getString(key: String): String?
-    fun putString(key: String, value: String)
+
+    fun putString(
+        key: String,
+        value: String,
+    )
+
     fun remove(key: String)
 }
 
-class SharedPreferencesStore(private val prefs: SharedPreferences) : KeyValueStore {
+class SharedPreferencesStore(
+    private val prefs: SharedPreferences,
+) : KeyValueStore {
     override fun getString(key: String): String? = prefs.getString(key, null)
-    override fun putString(key: String, value: String) = prefs.edit().putString(key, value).apply()
+
+    override fun putString(
+        key: String,
+        value: String,
+    ) = prefs.edit().putString(key, value).apply()
+
     override fun remove(key: String) = prefs.edit().remove(key).apply()
 }
 
@@ -165,14 +179,18 @@ class SecureStorage(
         set(value) = putOrRemove(KEY_SPOTIFY_EXPIRES_AT, value.toString())
 
     /** Every live secret, used to register them with the [SecretRedactor]. */
-    fun allSecrets(): List<String> = buildList {
-        addAll(geminiApiKeys())
-        listOf(spotifyClientId, spotifyAccessToken, spotifyRefreshToken)
-            .filter { it.isNotBlank() }
-            .forEach { add(it) }
-    }
+    fun allSecrets(): List<String> =
+        buildList {
+            addAll(geminiApiKeys())
+            listOf(spotifyClientId, spotifyAccessToken, spotifyRefreshToken)
+                .filter { it.isNotBlank() }
+                .forEach { add(it) }
+        }
 
-    private fun putOrRemove(key: String, value: String) {
+    private fun putOrRemove(
+        key: String,
+        value: String,
+    ) {
         if (value.isBlank()) {
             store.remove(key)
         } else {
@@ -192,11 +210,13 @@ class SecureStorage(
         const val KEY_SPOTIFY_REFRESH_TOKEN = "spotify_refresh_token"
         const val KEY_SPOTIFY_EXPIRES_AT = "spotify_token_expires_at"
 
-        fun fromContext(context: Context): SecureStorage = SecureStorage(
-            cipher = AndroidKeystoreSecretCipher(),
-            store = SharedPreferencesStore(
-                context.applicationContext.getSharedPreferences("cavefm_secrets", Context.MODE_PRIVATE),
-            ),
-        )
+        fun fromContext(context: Context): SecureStorage =
+            SecureStorage(
+                cipher = AndroidKeystoreSecretCipher(),
+                store =
+                    SharedPreferencesStore(
+                        context.applicationContext.getSharedPreferences("cavefm_secrets", Context.MODE_PRIVATE),
+                    ),
+            )
     }
 }

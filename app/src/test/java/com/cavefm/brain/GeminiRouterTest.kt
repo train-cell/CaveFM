@@ -1,17 +1,20 @@
 package com.cavefm.brain
 
 import com.cavefm.testutil.FakeClock
-import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
 
 class GeminiRouterTest {
-
     private fun keys(n: Int) = (0 until n).map { KeySlot("key_$it", "AIzaSyKey$it-0123456789abcdef") }
-    private fun router(k: List<KeySlot>, llm: List<String> = listOf("m1"), tts: List<String> = listOf("t1")) =
-        GeminiRouter(k, llm, tts, FakeClock())
+
+    private fun router(
+        k: List<KeySlot>,
+        llm: List<String> = listOf("m1"),
+        tts: List<String> = listOf("t1"),
+    ) = GeminiRouter(k, llm, tts, FakeClock())
 
     @Test
     fun modelFirstRoundRobinDistributesEvenlyAcrossKeys() {

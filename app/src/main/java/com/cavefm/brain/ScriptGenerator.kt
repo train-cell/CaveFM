@@ -2,7 +2,6 @@ package com.cavefm.brain
 
 import com.cavefm.core.TimeProvider
 import com.cavefm.domain.model.DjPersona
-import com.cavefm.domain.model.SegmentType
 import com.cavefm.domain.model.StationSettings
 
 data class ScriptRequest(
@@ -56,7 +55,13 @@ class ScriptGenerator(
                 val llmMs = clock.epochMillis() - started
                 return GeneratedScript(
                     text = text,
-                    avoidSummary = prompts.avoidSummary(text, request.context.timeLabel, request.context.segment.name.lowercase()),
+                    avoidSummary =
+                        prompts.avoidSummary(
+                            text,
+                            request.context.timeLabel,
+                            request.context.segment.name
+                                .lowercase(),
+                        ),
                     llmModel = selection.model,
                     llmKeyId = selection.key.keyId,
                     llmMs = llmMs,
@@ -81,19 +86,28 @@ class ScriptGenerator(
         var text = raw.trim()
         text = text.removePrefix("```").removeSuffix("```").trim()
         text = text.removeSurrounding("\"").removeSurrounding("'").trim()
-        text = tagPattern.replace(text) { match ->
-            if (match.value.lowercase() in allowedTags) match.value else ""
-        }
+        text =
+            tagPattern.replace(text) { match ->
+                if (match.value.lowercase() in allowedTags) match.value else ""
+            }
         return text.replace(Regex("\\n{3,}"), "\n\n").trim()
     }
 
     /** Cleanly trim over-length output at the last sentence boundary. */
-    fun trimOverLength(text: String, maxWords: Int): String {
+    fun trimOverLength(
+        text: String,
+        maxWords: Int,
+    ): String {
         val words = text.split(Regex("\\s+")).filter { it.isNotBlank() }
         if (words.size <= maxWords + 12) return text
         val kept = words.take(maxWords)
         val joined = kept.joinToString(" ")
-        val boundary = Regex("(.*?[.!?])(\\s|$)").findAll(joined).lastOrNull()?.groupValues?.get(1)
+        val boundary =
+            Regex("(.*?[.!?])(\\s|$)")
+                .findAll(joined)
+                .lastOrNull()
+                ?.groupValues
+                ?.get(1)
         return (boundary ?: joined).trim()
     }
 

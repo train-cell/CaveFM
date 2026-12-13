@@ -48,15 +48,27 @@ class RedactedLogger(
 
     fun i(message: String) = sink(redactor.redact(message))
 
-    fun w(message: String, error: Throwable? = null) =
-        sink(redactor.redact(buildString {
-            append(message)
-            if (error != null) append('\n').append(redactor.redact(error.stackTraceToString()))
-        }))
+    fun w(
+        message: String,
+        error: Throwable? = null,
+    ) = sink(
+        redactor.redact(
+            buildString {
+                append(message)
+                if (error != null) append('\n').append(redactor.redact(error.stackTraceToString()))
+            },
+        ),
+    )
 
-    fun e(message: String, error: Throwable? = null) =
-        sink(redactor.redact(buildString {
-            append(message)
-            if (error != null) append('\n').append(redactor.redact(error.stackTraceToString()))
-        }))
+    fun e(
+        message: String,
+        error: Throwable? = null,
+    ) = sink(
+        redactor.redact(
+            buildString {
+                append(message)
+                if (error != null) append('\n').append(redactor.redact(error.stackTraceToString()))
+            },
+        ),
+    )
 }

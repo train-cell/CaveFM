@@ -4,4 +4,7 @@
     <string name="station_frequency">108.8 Underground</string>
     <string name="notification_channel_name">Cave FM Radio</string>
     <string name="notification_channel_description">24/7 autonomous underground AI radio station</string>
+    <string name="notification_action_force_break">Force Break</string>
+    <string name="notification_action_mute">Mute AI</string>
+    <string name="notification_action_stop">Stop Station</string>
 </resources>

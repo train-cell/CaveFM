@@ -9,7 +9,6 @@ import kotlin.math.tanh
 
 /** Broadcast dynamics: compressor, soft clipper, brickwall limiter, loudness normaliser. */
 object DynamicsProcessor {
-
     private const val EPS = 1e-9
 
     /** Feed-forward compressor with exponential attack/release envelope and makeup gain. */
@@ -40,7 +39,10 @@ object DynamicsProcessor {
     }
 
     /** Analog soft clipper: tanh(x*drive)/tanh(drive) for warm pirate-FM grit. */
-    fun softClip(samples: FloatArray, drive: Double = 1.25): FloatArray {
+    fun softClip(
+        samples: FloatArray,
+        drive: Double = 1.25,
+    ): FloatArray {
         val norm = tanh(drive)
         val out = FloatArray(samples.size)
         for (i in samples.indices) out[i] = (tanh(samples[i] * drive) / norm).toFloat()
@@ -48,7 +50,10 @@ object DynamicsProcessor {
     }
 
     /** Peak brickwall limiter: guarantees |sample| <= 10^(ceilingDb/20). */
-    fun limit(samples: FloatArray, ceilingDb: Double = -1.5): FloatArray {
+    fun limit(
+        samples: FloatArray,
+        ceilingDb: Double = -1.5,
+    ): FloatArray {
         val ceiling = 10.0.pow(ceilingDb / 20.0)
         val out = FloatArray(samples.size)
         for (i in samples.indices) out[i] = samples[i].coerceIn(-ceiling.toFloat(), ceiling.toFloat())

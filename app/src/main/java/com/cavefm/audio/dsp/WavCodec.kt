@@ -7,8 +7,11 @@ import kotlin.math.roundToInt
 
 /** Zero-dependency RIFF/WAVE PCM16 codec plus resample + stereo upmix. */
 object WavCodec {
-
-    fun encode(samples: ShortArray, sampleRate: Int, channels: Int = 1): ByteArray {
+    fun encode(
+        samples: ShortArray,
+        sampleRate: Int,
+        channels: Int = 1,
+    ): ByteArray {
         val bitsPerSample = 16
         val blockAlign = channels * bitsPerSample / 8
         val byteRate = sampleRate * blockAlign
@@ -70,7 +73,11 @@ object WavCodec {
     }
 
     /** Linear resample; used for 24k -> 48k playback upsampling. */
-    fun resample(samples: ShortArray, fromRate: Int, toRate: Int): ShortArray {
+    fun resample(
+        samples: ShortArray,
+        fromRate: Int,
+        toRate: Int,
+    ): ShortArray {
         if (fromRate == toRate || samples.isEmpty()) return samples
         val ratio = fromRate.toDouble() / toRate.toDouble()
         val outLength = (samples.size / ratio).roundToInt().coerceAtLeast(1)
@@ -95,7 +102,11 @@ object WavCodec {
         return out
     }
 
-    data class DecodedWav(val samples: ShortArray, val sampleRate: Int, val channels: Int) {
+    data class DecodedWav(
+        val samples: ShortArray,
+        val sampleRate: Int,
+        val channels: Int,
+    ) {
         val durationSec: Float get() = if (sampleRate <= 0) 0f else samples.size.toFloat() / (sampleRate * channels)
     }
 

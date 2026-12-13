@@ -41,7 +41,11 @@ class BiquadFilter(
     companion object {
         private const val DEFAULT_Q = 0.7071
 
-        fun highPass(sampleRate: Int, freqHz: Double, q: Double = DEFAULT_Q): BiquadFilter {
+        fun highPass(
+            sampleRate: Int,
+            freqHz: Double,
+            q: Double = DEFAULT_Q,
+        ): BiquadFilter {
             val w0 = 2 * PI * freqHz / sampleRate
             val alpha = sin(w0) / (2 * q)
             val cosw = cos(w0)
@@ -54,7 +58,11 @@ class BiquadFilter(
             return BiquadFilter(b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0)
         }
 
-        fun lowPass(sampleRate: Int, freqHz: Double, q: Double = DEFAULT_Q): BiquadFilter {
+        fun lowPass(
+            sampleRate: Int,
+            freqHz: Double,
+            q: Double = DEFAULT_Q,
+        ): BiquadFilter {
             val w0 = 2 * PI * freqHz / sampleRate
             val alpha = sin(w0) / (2 * q)
             val cosw = cos(w0)
@@ -67,7 +75,12 @@ class BiquadFilter(
             return BiquadFilter(b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0)
         }
 
-        fun peakingEq(sampleRate: Int, freqHz: Double, q: Double, gainDb: Double): BiquadFilter {
+        fun peakingEq(
+            sampleRate: Int,
+            freqHz: Double,
+            q: Double,
+            gainDb: Double,
+        ): BiquadFilter {
             val w0 = 2 * PI * freqHz / sampleRate
             val alpha = sin(w0) / (2 * q)
             val cosw = cos(w0)

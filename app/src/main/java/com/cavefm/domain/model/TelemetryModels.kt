@@ -61,8 +61,19 @@ data class TelemetrySnapshot(
 
 /** Station-level alerts surfaced in the UI and diagnostics export. */
 sealed interface StationAlert {
-    data class ThermalWarning(val tempC: Float) : StationAlert
-    data class KeyInvalid(val keyId: String) : StationAlert
-    data class DiskLow(val freeMb: Long) : StationAlert
-    data class AllProvidersExhausted(val attempts: Int) : StationAlert
+    data class ThermalWarning(
+        val tempC: Float,
+    ) : StationAlert
+
+    data class KeyInvalid(
+        val keyId: String,
+    ) : StationAlert
+
+    data class DiskLow(
+        val freeMb: Long,
+    ) : StationAlert
+
+    data class AllProvidersExhausted(
+        val attempts: Int,
+    ) : StationAlert
 }

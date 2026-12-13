@@ -16,25 +16,26 @@ val MonitoringEmerald = Color(0xFF10B981)
 val TextPrimary = Color(0xFFF4F4F5)
 val TextMuted = Color(0xFF8A8A98)
 
-private val CaveFmDark = darkColorScheme(
-    primary = OnAirCrimson,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFF5D171F),
-    onPrimaryContainer = Color(0xFFFFDAD6),
-    secondary = ArmedAmber,
-    onSecondary = Color(0xFF382600),
-    tertiary = MonitoringEmerald,
-    onTertiary = Color(0xFF00281C),
-    background = ObsidianBg,
-    onBackground = TextPrimary,
-    surface = SurfaceCard,
-    onSurface = TextPrimary,
-    surfaceVariant = CardBorder,
-    onSurfaceVariant = TextMuted,
-    outline = CardBorder,
-    error = OnAirCrimson,
-    onError = Color.White,
-)
+private val CaveFmDark =
+    darkColorScheme(
+        primary = OnAirCrimson,
+        onPrimary = Color.White,
+        primaryContainer = Color(0xFF5D171F),
+        onPrimaryContainer = Color(0xFFFFDAD6),
+        secondary = ArmedAmber,
+        onSecondary = Color(0xFF382600),
+        tertiary = MonitoringEmerald,
+        onTertiary = Color(0xFF00281C),
+        background = ObsidianBg,
+        onBackground = TextPrimary,
+        surface = SurfaceCard,
+        onSurface = TextPrimary,
+        surfaceVariant = CardBorder,
+        onSurfaceVariant = TextMuted,
+        outline = CardBorder,
+        error = OnAirCrimson,
+        onError = Color.White,
+    )
 
 /** Monospace stack for frequencies, timestamps, latencies and meters. */
 val CaveFmMono: FontFamily = FontFamily.Monospace

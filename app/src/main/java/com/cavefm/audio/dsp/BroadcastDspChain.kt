@@ -12,8 +12,11 @@ import kotlin.math.roundToInt
  * 20 s of 24 kHz mono processes in well under 15 ms on a Galaxy S22.
  */
 object BroadcastDspChain {
-
-    fun process(samples: FloatArray, sampleRate: Int, preset: FxPreset): FloatArray {
+    fun process(
+        samples: FloatArray,
+        sampleRate: Int,
+        preset: FxPreset,
+    ): FloatArray {
         var out = samples
         when (preset) {
             FxPreset.FM_BROADCAST -> {
@@ -63,7 +66,10 @@ object BroadcastDspChain {
     }
 
     /** Dual-tap cave slapback: 45 ms @ 0.22 + 90 ms @ 0.12. */
-    private fun slapbackDelay(samples: FloatArray, sampleRate: Int): FloatArray {
+    private fun slapbackDelay(
+        samples: FloatArray,
+        sampleRate: Int,
+    ): FloatArray {
         val tap1 = (0.045 * sampleRate).roundToInt()
         val tap2 = (0.090 * sampleRate).roundToInt()
         val out = FloatArray(samples.size)

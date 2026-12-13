@@ -44,6 +44,8 @@ data class ArmedBreak(
     val ttsMs: Long,
     val dspMs: Long,
     val durationSec: Float,
+    val shoutoutId: Long? = null,
+    val newsTitle: String? = null,
 )
 
 /** A listener shoutout/roast queued from the On-Air console. */

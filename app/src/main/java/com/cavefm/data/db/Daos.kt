@@ -32,7 +32,10 @@ interface KeyMetricDao {
     fun observeAll(): Flow<List<KeyMetricEntity>>
 
     @Query("SELECT * FROM key_metrics WHERE keyId = :keyId AND modelName = :modelName")
-    suspend fun get(keyId: String, modelName: String): KeyMetricEntity?
+    suspend fun get(
+        keyId: String,
+        modelName: String,
+    ): KeyMetricEntity?
 }
 
 @Dao

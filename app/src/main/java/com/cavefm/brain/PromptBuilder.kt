@@ -6,7 +6,11 @@ import com.cavefm.domain.model.SegmentType
 import com.cavefm.domain.model.StationSettings
 
 /** One compact anti-repetition ring-buffer line. */
-data class AvoidEntry(val timeLabel: String, val firstWords: String, val topic: String)
+data class AvoidEntry(
+    val timeLabel: String,
+    val firstWords: String,
+    val topic: String,
+)
 
 /** Everything the LLM needs for one segment, compressed to key-value lines. */
 data class BroadcastContext(
@@ -28,13 +32,13 @@ data class BroadcastContext(
  * Gemini prefix-cache hits are maximised.
  */
 class PromptBuilder {
-
     private val allowedTags = listOf("[sighs]", "[chuckles]", "[laughs]", "[whispers]", "[short pause]")
-    private val bannedPhrases = listOf(
-        "Καλώς ήρθατε πίσω",
-        "Μείνετε συντονισμένοι",
-        "Αυτό ήταν ένα καταπληκτικό κομμάτι",
-    )
+    private val bannedPhrases =
+        listOf(
+            "Καλώς ήρθατε πίσω",
+            "Μείνετε συντονισμένοι",
+            "Αυτό ήταν ένα καταπληκτικό κομμάτι",
+        )
 
     fun systemInstruction(
         settings: StationSettings,
@@ -43,16 +47,18 @@ class PromptBuilder {
         twoSpeaker: Boolean,
     ): String {
         val language = persona.effectiveLanguage(settings.language)
-        val langRule = when (language) {
-            LanguageMode.EL -> "Respond in natural spoken Greek."
-            LanguageMode.EN -> "Respond in natural spoken English."
-            LanguageMode.BILINGUAL -> "Mix natural Greek and English the way an Athens pirate DJ actually talks."
-        }
-        val formatRule = if (twoSpeaker) {
-            "Two speakers. Format every line strictly as `DJ: ...` or `CALLER: ...`."
-        } else {
-            "Single speaker. Output only the spoken words."
-        }
+        val langRule =
+            when (language) {
+                LanguageMode.EL -> "Respond in natural spoken Greek."
+                LanguageMode.EN -> "Respond in natural spoken English."
+                LanguageMode.BILINGUAL -> "Mix natural Greek and English the way an Athens pirate DJ actually talks."
+            }
+        val formatRule =
+            if (twoSpeaker) {
+                "Two speakers. Format every line strictly as `DJ: ...` or `CALLER: ...`."
+            } else {
+                "Single speaker. Output only the spoken words."
+            }
         return buildString {
             append("You are ${persona.name}, ${persona.subtitle.ifBlank { "an underground FM DJ" }} on Cave FM 108.8.\n")
             append(persona.directorsNote.ifBlank { "Underground pirate radio host." })
@@ -67,22 +73,32 @@ class PromptBuilder {
         }
     }
 
-    fun userContext(context: BroadcastContext, maxWords: Int): String = buildString {
-        append("SEG: ${context.segment.name.lowercase()} | SHIFT: ${context.shiftId} | DJ: ${context.djName} | TIME: ${context.timeLabel}\n")
-        append("WX: ${context.weather}\n")
-        append("PREV: ${context.prevTrack ?: "none"}\n")
-        append("NEXT: ${context.nextTrack ?: "none"}\n")
-        append("NEWS: ${context.news ?: "none"}\n")
-        append("SHOUTOUT: ${context.shoutout ?: "none"}\n")
-        append("LIMIT: $maxWords words.\n")
-        if (context.avoidHistory.isNotEmpty()) {
-            append("AVOID_RECENT:\n")
-            context.avoidHistory.forEach { append("- ${it.timeLabel} | \"${it.firstWords}\" | topic:${it.topic}\n") }
+    fun userContext(
+        context: BroadcastContext,
+        maxWords: Int,
+    ): String =
+        buildString {
+            append(
+                "SEG: ${context.segment.name.lowercase()} | SHIFT: ${context.shiftId} | DJ: ${context.djName} | TIME: ${context.timeLabel}\n",
+            )
+            append("WX: ${context.weather}\n")
+            append("PREV: ${context.prevTrack ?: "none"}\n")
+            append("NEXT: ${context.nextTrack ?: "none"}\n")
+            append("NEWS: ${context.news ?: "none"}\n")
+            append("SHOUTOUT: ${context.shoutout ?: "none"}\n")
+            append("LIMIT: $maxWords words.\n")
+            if (context.avoidHistory.isNotEmpty()) {
+                append("AVOID_RECENT:\n")
+                context.avoidHistory.forEach { append("- ${it.timeLabel} | \"${it.firstWords}\" | topic:${it.topic}\n") }
+            }
         }
-    }
 
     /** Compress raw transcripts into 1-line summaries (~65% token saving). */
-    fun compressHistory(raw: List<String>, times: List<String>, topics: List<String>): List<AvoidEntry> =
+    fun compressHistory(
+        raw: List<String>,
+        times: List<String>,
+        topics: List<String>,
+    ): List<AvoidEntry> =
         raw.mapIndexed { i, text ->
             val words = text.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
             val first7 = words.take(7).joinToString(" ")
@@ -93,7 +109,11 @@ class PromptBuilder {
             )
         }
 
-    fun avoidSummary(transcript: String, timeLabel: String, topic: String): String {
+    fun avoidSummary(
+        transcript: String,
+        timeLabel: String,
+        topic: String,
+    ): String {
         val words = transcript.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
         val first7 = words.take(7).joinToString(" ")
         return "$timeLabel | \"$first7\" | topic:$topic"

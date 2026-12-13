@@ -1,23 +1,28 @@
 package com.cavefm.audio.dsp
 
+import org.junit.Assert.assertTrue
+import org.junit.Test
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.ln
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
-import org.junit.Assert.assertTrue
-import org.junit.Test
 
 /** Real signal-processing math tests — no mocks, synthesized PCM only. */
 class BiquadAndDynamicsDspTest {
+    private fun sine(
+        freqHz: Double,
+        fs: Int,
+        n: Int,
+        amp: Double = 1.0,
+    ) = FloatArray(n) { (amp * sin(2 * PI * freqHz * it / fs)).toFloat() }
 
-    private fun sine(freqHz: Double, fs: Int, n: Int, amp: Double = 1.0) =
-        FloatArray(n) { (amp * sin(2 * PI * freqHz * it / fs)).toFloat() }
-
-    private fun rms(x: FloatArray, skip: Int = 0): Double {
+    private fun rms(
+        x: FloatArray,
+        skip: Int = 0,
+    ): Double {
         var sum = 0.0
         var count = 0
         for (i in skip until x.size) {
