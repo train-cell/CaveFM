@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="obsidian_bg">#09090B</color>
+    <color name="ic_launcher_background">#09090B</color>
+    <color name="cave_crimson">#FF2A3C</color>
+    <color name="cave_amber">#F59E0B</color>
+</resources>

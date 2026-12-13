@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Cave FM</string>
+    <string name="station_frequency">108.8 Underground</string>
+    <string name="notification_channel_name">Cave FM Radio</string>
+    <string name="notification_channel_description">24/7 autonomous underground AI radio station</string>
+</resources>

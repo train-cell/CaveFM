@@ -1,0 +1,61 @@
+package com.cavefm.domain.model
+
+/** Live Spotify playback state as seen by the Radio Director. */
+data class TrackInfo(
+    val id: String,
+    val name: String,
+    val artist: String,
+    val albumArtUrl: String? = null,
+    val durationMs: Long = 0,
+    val progressMs: Long = 0,
+    val isPlaying: Boolean = false,
+) {
+    val progressRatio: Float
+        get() = if (durationMs <= 0) 0f else (progressMs.toFloat() / durationMs).coerceIn(0f, 1f)
+
+    val displayName: String get() = "$name — $artist"
+}
+
+/** A user playlist shown in the in-app Spotify Playlist Picker. */
+data class SpotifyPlaylist(
+    val id: String,
+    val name: String,
+    val owner: String,
+    val trackCount: Int,
+    val uri: String,
+    val imageUrl: String? = null,
+)
+
+/** Radio Director state machine phases. */
+enum class DirectorPhase { STOPPED, MONITORING, PRE_GENERATING, ARMED, ON_AIR }
+
+/** A pre-generated break armed and waiting for the next track transition. */
+data class ArmedBreak(
+    val armedForTrackId: String,
+    val segmentType: SegmentType,
+    val filePath: String,
+    val transcript: String,
+    val personaName: String,
+    val llmModel: String,
+    val ttsModel: String,
+    val llmKeyId: String,
+    val ttsKeyId: String,
+    val llmMs: Long,
+    val ttsMs: Long,
+    val dspMs: Long,
+    val durationSec: Float,
+)
+
+/** A listener shoutout/roast queued from the On-Air console. */
+data class ShoutoutItem(
+    val id: Long = 0,
+    val sender: String,
+    val message: String,
+    val requestedTrackUri: String? = null,
+    val createdAtEpochMs: Long = 0,
+    val consumed: Boolean = false,
+) {
+    companion object {
+        const val MAX_MESSAGE_CHARS = 240
+    }
+}
