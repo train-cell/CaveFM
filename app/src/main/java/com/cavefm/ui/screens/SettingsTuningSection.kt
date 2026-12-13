@@ -1,10 +1,10 @@
 package com.cavefm.ui.screens
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -12,8 +12,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
@@ -23,9 +21,8 @@ import com.cavefm.domain.model.AudioDuckMode
 import com.cavefm.domain.model.FxPreset
 import com.cavefm.domain.model.LanguageMode
 import com.cavefm.domain.model.StationSettings
-import com.cavefm.ui.components.StudioCard
+import com.cavefm.ui.components.CaveCard
 import com.cavefm.ui.theme.GlacialCyan
-import com.cavefm.ui.theme.MonitoringEmerald
 import com.cavefm.ui.theme.TextMuted
 import java.util.Locale
 
@@ -35,35 +32,27 @@ fun SettingsTuningSection(
     settings: StationSettings,
     onUpdateSettings: ((StationSettings) -> StationSettings) -> Unit,
     onModelsChanged: () -> Unit,
-    onExport: () -> String,
-    onImport: (String) -> Boolean,
-    onShareDiagnostics: () -> Unit,
 ) {
-    var importText by remember { mutableStateOf("") }
-    var importFeedback by remember { mutableStateOf<String?>(null) }
-    var showAbout by remember { mutableStateOf(false) }
-
-    if (showAbout) {
-        AlertDialog(
-            onDismissRequest = { showAbout = false },
-            title = { Text("About CaveFM 108.8") },
-            text = {
-                Text(
-                    "CaveFM is an independent open-source project licensed under MIT. " +
-                        "It is not affiliated with, endorsed by, or sponsored by Amazon, Spotify, Google, or Rockstar Games. " +
-                        "All trademarks belong to their respective owners.\n\n" +
-                        "Strictly for personal, local, in-home playback on your own speaker.",
-                    fontSize = 13.sp,
-                )
-            },
-            confirmButton = { TextButton(onClick = { showAbout = false }) { Text("Close") } },
-        )
+    CaveCard {
+        Text("Station identity", color = GlacialCyan)
+        OutlinedTextField(settings.stationName, { v -> onUpdateSettings { it.copy(stationName = v) } }, label = { Text("Station name") })
+        OutlinedTextField(settings.frequency, { v -> onUpdateSettings { it.copy(frequency = v) } }, label = { Text("Frequency") })
+        Text("Interface language")
+        Row {
+            listOf("system", "el", "en").forEach { lang ->
+                com.cavefm.ui.components
+                    .CaveChip(lang, settings.appLanguage == lang) { onUpdateSettings { it.copy(appLanguage = lang) } }
+            }
+        }
+        val adaptive = settings.formatClock.adaptiveDeadline
+        com.cavefm.ui.components.CaveChip("Adaptive pre-generation · p95", adaptive) {
+            onUpdateSettings { it.copy(formatClock = it.formatClock.copy(adaptiveDeadline = !adaptive)) }
+        }
     }
-
-    StudioCard {
+    CaveCard {
         Text("STATION & AUDIO TUNING", style = MaterialTheme.typography.labelLarge, color = TextMuted)
         Text("Language: ${settings.language.name}", fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LanguageMode.entries.forEach { lang ->
                 TextButton(onClick = { onUpdateSettings { it.copy(language = lang) } }) {
                     Text(lang.name, color = if (settings.language == lang) GlacialCyan else TextMuted)
@@ -100,7 +89,7 @@ fun SettingsTuningSection(
             modifier = Modifier.fillMaxWidth(),
         )
         Text("Duck mode: ${settings.audio.duckMode.name}", fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             AudioDuckMode.entries.forEach { mode ->
                 val short =
                     when (mode) {
@@ -114,10 +103,21 @@ fun SettingsTuningSection(
             }
         }
         Text("Default FX: ${settings.audio.defaultFxPreset.name}", fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             listOf(FxPreset.FM_BROADCAST, FxPreset.PIRATE_GRITTY, FxPreset.LATE_NIGHT_INTIMATE, FxPreset.CLEAN_STUDIO).forEach { fx ->
                 TextButton(onClick = { onUpdateSettings { it.copy(audio = it.audio.copy(defaultFxPreset = fx)) } }) {
-                    Text(fx.name.take(6), fontSize = 11.sp, color = if (settings.audio.defaultFxPreset == fx) GlacialCyan else TextMuted)
+                    Text(
+                        fx.name.replace('_', ' '),
+                        fontSize = 11.sp,
+                        color =
+                            if (settings.audio.defaultFxPreset ==
+                                fx
+                            ) {
+                                GlacialCyan
+                            } else {
+                                TextMuted
+                            },
+                    )
                 }
             }
         }
@@ -133,7 +133,7 @@ fun SettingsTuningSection(
             onValueChange = { v -> onUpdateSettings { it.copy(formatClock = it.formatClock.copy(pregenTriggerRatio = v)) } },
             valueRange = 0.50f..0.85f,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             TextButton(onClick = { onUpdateSettings { it.copy(audio = it.audio.copy(prependStaticSfx = !it.audio.prependStaticSfx)) } }) {
                 Text("Static SFX: ${if (settings.audio.prependStaticSfx) "ON" else "OFF"}")
             }
@@ -151,23 +151,4 @@ fun SettingsTuningSection(
         onUpdateSettings = onUpdateSettings,
         onModelsChanged = onModelsChanged,
     )
-
-    StudioCard {
-        Text("EXPORT / DIAGNOSTICS / ABOUT", style = MaterialTheme.typography.labelLarge, color = TextMuted)
-        val exported = remember { mutableStateOf<String?>(null) }
-        Button(onClick = { exported.value = onExport() }) { Text("Export Station JSON (zero secrets)") }
-        exported.value?.let { Text(it, fontSize = 10.sp, fontFamily = FontFamily.Monospace, maxLines = 6) }
-        OutlinedTextField(
-            value = importText,
-            onValueChange = { importText = it },
-            label = { Text("Paste station JSON") },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { importFeedback = if (onImport(importText)) "Imported!" else "Invalid JSON" }) { Text("Import") }
-            Button(onClick = onShareDiagnostics) { Text("Share Diagnostics") }
-        }
-        importFeedback?.let { Text(it, fontSize = 12.sp, color = MonitoringEmerald) }
-        TextButton(onClick = { showAbout = true }) { Text("About & Open-Source Disclaimers") }
-    }
 }
