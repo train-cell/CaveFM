@@ -41,7 +41,6 @@ import com.cavefm.ui.screens.StudioScreen
 import com.cavefm.ui.screens.TelemetrySettingsScreen
 import com.cavefm.ui.screens.TranscriptsScreen
 import com.cavefm.ui.theme.CavernNavyDeep
-import com.cavefm.ui.theme.amoledBurnInShift
 import com.cavefm.ui.viewmodel.StationViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -112,7 +111,6 @@ fun CaveFmNavHost(
     }
 
     Scaffold(
-        modifier = Modifier.amoledBurnInShift(settings.oledBurnInProtection && !stationState.kiosk),
         topBar = {
             if (!stationState.kiosk && alerts.isNotEmpty()) {
                 AlertBanner(alerts = alerts, onInspect = { nav.navigate(Destination.Settings.name) })
