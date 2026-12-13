@@ -1,5 +1,6 @@
 package com.cavefm.ui.navigation
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -24,25 +25,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.cavefm.MainActivity
-import com.cavefm.brain.KeyVerifyResult
 import com.cavefm.di.AppContainer
 import com.cavefm.ui.components.AlertBanner
 import com.cavefm.ui.components.MiniOnAirBar
 import com.cavefm.ui.screens.OnAirScreen
 import com.cavefm.ui.screens.PlaylistsScreen
 import com.cavefm.ui.screens.StudioScreen
-import com.cavefm.ui.screens.TelemetrySettingsScreen
 import com.cavefm.ui.screens.TranscriptsScreen
 import com.cavefm.ui.theme.CavernNavyDeep
+import com.cavefm.ui.viewmodel.PlaylistsViewModel
 import com.cavefm.ui.viewmodel.StationViewModel
-import kotlinx.coroutines.Dispatchers
+import com.cavefm.ui.viewmodel.StudioViewModel
+import com.cavefm.ui.viewmodel.SystemViewModel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 
 private enum class Destination(
@@ -68,7 +71,14 @@ fun CaveFmNavHost(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    val studioVm: StudioViewModel = viewModel(factory = StudioViewModel.factory(container))
+    val systemVm: SystemViewModel = viewModel(factory = SystemViewModel.factory(container))
+
     val personas by container.personaRepo.observePersonas().collectAsStateWithLifecycle(emptyList())
+    val saved by container.db
+        .ledger()
+        .saved()
+        .collectAsStateWithLifecycle(emptyList())
     val transcripts by container.db
         .broadcastLogDao()
         .recent(100)
@@ -77,6 +87,8 @@ fun CaveFmNavHost(
     val alerts by container.activeAlerts.collectAsStateWithLifecycle()
     val settings by container.settingsRepo.settings.collectAsStateWithLifecycle()
     val stationState by vm.state.collectAsStateWithLifecycle()
+    val studioState by studioVm.state.collectAsStateWithLifecycle()
+    val systemState by systemVm.state.collectAsStateWithLifecycle()
     val pendingShoutouts by container.db
         .shoutoutDao()
         .observePending()
@@ -86,33 +98,12 @@ fun CaveFmNavHost(
     val spotifyAuthError by container.spotifyAuth.lastError.collectAsStateWithLifecycle()
     val debugLogs by container.logger.entries.collectAsStateWithLifecycle()
 
-    var assetCounts by remember { mutableStateOf(container.assetFactory.counts()) }
-    var building by remember { mutableStateOf(false) }
-    var buildProgress by remember { mutableStateOf<Pair<String, Float>?>(null) }
-    var auditioning by remember { mutableStateOf(false) }
-    var auditionResult by remember { mutableStateOf<String?>(null) }
-    var verifyResults by remember { mutableStateOf<List<KeyVerifyResult>>(emptyList()) }
-    var geminiKeys by remember { mutableStateOf(container.secureStorage.geminiApiKeys()) }
-    var spotifyClientId by remember { mutableStateOf(container.secureStorage.spotifyClientId) }
-    var spotifyUserName by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(spotifyConnected, spotifyAuthGen) {
-        if (spotifyConnected) {
-            spotifyUserName = runCatching { container.spotifyApi.currentUserDisplayName() }.getOrNull()
-        }
-    }
-    val activity = context as? MainActivity
+    LaunchedEffect(spotifyConnected, spotifyAuthGen) { systemVm.refreshSpotifyProfile(spotifyConnected) }
+    val activity = LocalActivity.current as? MainActivity
     LaunchedEffect(stationState.kiosk) { activity?.setKioskImmersive(stationState.kiosk) }
 
-    val saveSpotifyClientId: (String) -> Unit = { raw ->
-        val cleaned = raw.replace(Regex("\\s+"), "")
-        container.secureStorage.spotifyClientId = cleaned
-        container.syncRedactorSecrets()
-        spotifyClientId = cleaned
-    }
-
     val connectSpotify: (String?, Boolean) -> Unit = { inlineClientId, preferApp ->
-        inlineClientId?.replace(Regex("\\s+"), "")?.takeIf { it.isNotBlank() }?.let(saveSpotifyClientId)
+        inlineClientId?.replace(Regex("\\s+"), "")?.takeIf { it.isNotBlank() }?.let(systemVm::saveSpotifyClientId)
         if (container.spotifyAuth.clientId.isBlank()) {
             nav.navigate(Destination.Settings.name) { launchSingleTop = true }
         } else {
@@ -120,10 +111,41 @@ fun CaveFmNavHost(
         }
     }
 
+    var showOnboarding by remember {
+        mutableStateOf(
+            !settings.onboardingCompleted && !spotifyConnected && systemState.geminiKeys.isEmpty(),
+        )
+    }
+    var doctorReport by remember { mutableStateOf<com.cavefm.telemetry.DoctorReport?>(null) }
+
+    if (showOnboarding) {
+        NavWiringHelpers.OnboardingOverlay(
+            container,
+            vm,
+            studioVm,
+            systemState.geminiKeys.isNotEmpty(),
+            spotifyConnected,
+            { nav.navigate(it) { launchSingleTop = true } },
+            { showOnboarding = false },
+        )
+        return
+    }
+
     Scaffold(
         topBar = {
             if (!stationState.kiosk && alerts.isNotEmpty()) {
-                AlertBanner(alerts = alerts, onInspect = { nav.navigate(Destination.Settings.name) })
+                AlertBanner(
+                    alerts = alerts,
+                    onInspect = { nav.navigate(Destination.Settings.name) },
+                    onFix = { alert ->
+                        NavWiringHelpers.handleAlertFix(
+                            alert,
+                            systemVm,
+                            { connectSpotify(null, true) },
+                            { nav.navigate(Destination.Settings.name) },
+                        )
+                    },
+                )
             }
         },
         bottomBar = {
@@ -148,27 +170,51 @@ fun CaveFmNavHost(
     ) { padding ->
         NavHost(nav, startDestination = Destination.OnAir.name, modifier = Modifier.padding(padding)) {
             composable(Destination.OnAir.name) {
+                val live by container.telemetry.pipeline.collectAsStateWithLifecycle()
                 OnAirScreen(
+                    pipeline = live,
                     vm = vm,
                     rmsLevel = container.player.rmsLevel,
                     personas = personas,
                     btSpeakerName = telemetry.device.btSpeakerName,
-                    pregenTriggerRatio = settings.formatClock.pregenTriggerRatio,
-                    oledBurnInProtection = settings.oledBurnInProtection,
+                    settings = settings,
+                    connected = spotifyConnected,
+                    onSetup = { nav.navigate(Destination.Settings.name) },
                     pendingShoutouts = pendingShoutouts.size,
                     onOpenSpotify = { ConsoleActions.openSpotify(context) },
+                    onSelectMood = { preset ->
+                        container.settingsRepo.update { container.storage.moodReducer.apply(it, preset) }
+                    },
+                    quietRemaining = container.storage.scheduleController::musicOnlyRemainingSec,
+                    onStartSleepTimer = { mins ->
+                        if (mins >
+                            0
+                        ) {
+                            container.storage.scheduleController.startMusicOnly(mins)
+                        } else {
+                            container.storage.scheduleController.cancelMusicOnly()
+                        }
+                        container.director.wake()
+                    },
+                    onStartDemo = {
+                        container.settingsRepo.update { it.copy(musicSource = "DEMO") }
+                        container.radio.selectMusicSource(com.cavefm.radio.MusicSourceType.DEMO)
+                        vm.startStation()
+                    },
                 )
             }
             composable(Destination.Playlists.name) {
+                val playlistsVm: PlaylistsViewModel =
+                    viewModel(factory = viewModelFactory { initializer { PlaylistsViewModel(container) } })
                 PlaylistsScreen(
-                    spotify = container.spotifyApi,
+                    vm = playlistsVm,
+                    currentTrack = stationState.currentTrack,
                     spotifyConnected = spotifyConnected,
                     authGeneration = spotifyAuthGen,
                     personas = personas,
                     onConnectSpotify = { connectSpotify(null, true) },
                     onPlayPlaylist = { pl -> scope.launch { ConsoleActions.playPlaylistOrLaunch(context, container, pl) } },
                     onPlayTracks = { tracks -> scope.launch { ConsoleActions.playTracksOrLaunch(context, container, tracks) } },
-                    onDedicateTrack = { tr -> scope.launch { ConsoleActions.dedicateTrack(container, tr) } },
                     onAssign = { p, pl ->
                         scope.launch { container.personaRepo.upsert(p.copy(assignedPlaylistUri = pl.uri, assignedPlaylistName = pl.name)) }
                     },
@@ -176,112 +222,72 @@ fun CaveFmNavHost(
             }
             composable(Destination.Studio.name) {
                 StudioScreen(
+                    station = stationState,
+                    settings = settings,
+                    onRoute = { nav.navigate(Destination.OnAir.name) { launchSingleTop = true } },
                     personas = personas,
-                    assetCounts = assetCounts,
-                    building = building,
-                    buildProgress = buildProgress,
-                    onBuildMissing = {
-                        building = true
-                        scope.launch(Dispatchers.Default) {
-                            assetCounts =
-                                container.assetFactory.buildMissing(
-                                    onProgress = { label, done, total -> buildProgress = label to (done.toFloat() / total) },
-                                    isCancelled = { !building },
-                                )
-                            building = false
-                        }
+                    assetCounts = studioState.assetCounts,
+                    building = studioState.building,
+                    buildProgress = studioState.buildProgress,
+                    onBuildMissing = studioVm::buildMissing,
+                    onCancelBuild = studioVm::cancelBuild,
+                    onRegenerate = studioVm::regenerate,
+                    onPreviewScript = { studioVm.previewScript(context.filesDir, it) },
+                    onAudition = { studioVm.audition(it, settings) },
+                    onSavePersona = studioVm::savePersona,
+                    onDeletePersona = studioVm::deletePersona,
+                    auditioning = studioState.auditioning,
+                    auditionResult = studioState.auditionResult,
+                    preview = studioState.pipeline,
+                    onCompare = studioVm::compare,
+                    onRepair = studioVm::repair,
+                    inspections = studioState.inspections,
+                    extras = {
+                        com.cavefm.ui.screens
+                            .ProductionTools(container, settings, personas)
                     },
-                    onCancelBuild = { building = false },
-                    onRegenerate = { script ->
-                        scope.launch(Dispatchers.Default) {
-                            container.assetFactory.regenerate(script)
-                            assetCounts = container.assetFactory.counts()
-                        }
+                    formatClockConfig = settings.formatClock,
+                    pendingShoutouts = pendingShoutouts,
+                    onCancelShoutout = { id -> scope.launch { container.db.ledger().cancel(id) } },
+                    onRetryShoutout = { id ->
+                        scope.launch { container.db.ledger().retry(id, container.clock.epochMillis() + 3600_000L, 1L) }
                     },
-                    onPreviewScript = { script ->
-                        scope.launch { ConsoleActions.playWavFile(container, ConsoleActions.assetFile(context, script)) }
-                    },
-                    onAudition = { persona ->
-                        if (!auditioning) {
-                            auditioning = true
-                            auditionResult = "Writing ${persona.name}'s script…"
-                            scope.launch {
-                                auditionResult =
-                                    ConsoleActions.auditionPersona(container, persona, settings) { status ->
-                                        auditionResult = status
-                                    }
-                                auditioning = false
-                            }
-                        }
-                    },
-                    onSavePersona = { p -> scope.launch { container.personaRepo.upsert(p) } },
-                    onDeletePersona = { p -> scope.launch { container.personaRepo.delete(p) } },
-                    auditioning = auditioning,
-                    auditionResult = auditionResult,
                 )
             }
             composable(Destination.Transcripts.name) {
                 TranscriptsScreen(
-                    entries = transcripts,
+                    entries = (transcripts + saved).distinctBy { it.id },
                     debugLogs = debugLogs,
                     onReplay = { entry ->
-                        entry.audioFilePath?.let { path -> scope.launch { ConsoleActions.playWavFile(container, File(path)) } }
+                        (entry.savedPath ?: entry.audioFilePath)?.let { path ->
+                            scope.launch { ConsoleActions.playWavFile(container, File(path)) }
+                        }
                     },
-                    onShareLogs = { ConsoleActions.shareDiagnostics(context, container) },
+                    diagnostics = { ConsoleActions.diagnostics(context, container, it) },
+                    onSharePreview = { ConsoleActions.shareDiagnostics(context, it) },
+                    onShareWav = { entry -> (entry.savedPath ?: entry.audioFilePath)?.let { ConsoleActions.shareClip(context, File(it)) } },
+                    onBookmark = { entry -> scope.launch { NavWiringHelpers.toggleBookmark(container, entry) } },
+                    onShareQuote = { entry ->
+                        scope.launch { ConsoleActions.shareClip(context, NavWiringHelpers.exportQuoteCard(container, entry, settings)) }
+                    },
                 )
             }
             composable(Destination.Settings.name) {
-                TelemetrySettingsScreen(
-                    device = telemetry.device,
-                    llm = telemetry.llm,
-                    tts = telemetry.tts,
-                    dsp = telemetry.dsp,
-                    spotifyPoll = telemetry.spotifyPoll,
-                    nowEpochMs = container.clock.epochMillis(),
-                    slaPercent = telemetry.preGenSlaPercent,
-                    offlineFallbacks = telemetry.offlineFallbacks,
-                    keyMetrics = telemetry.keyMetrics,
-                    verifyResults = verifyResults,
+                SystemTabPanel(
+                    context = context,
+                    container = container,
+                    stationState = stationState,
+                    telemetry = telemetry,
                     settings = settings,
-                    geminiKeys = geminiKeys,
-                    spotifyClientId = spotifyClientId,
+                    systemState = systemState,
+                    systemVm = systemVm,
+                    studioVm = studioVm,
                     spotifyConnected = spotifyConnected,
-                    spotifyUserName = spotifyUserName,
                     spotifyAuthError = spotifyAuthError,
-                    onVerifyKeys = {
-                        container.refreshKeys()
-                        scope.launch { verifyResults = container.verifyGeminiKeys() }
-                    },
-                    onAddGeminiKey = {
-                        container.secureStorage.addGeminiApiKey(it)
-                        container.refreshKeys()
-                        geminiKeys = container.secureStorage.geminiApiKeys()
-                    },
-                    onRemoveGeminiKey = {
-                        container.secureStorage.removeGeminiApiKey(it)
-                        container.refreshKeys()
-                        geminiKeys = container.secureStorage.geminiApiKeys()
-                    },
-                    onSaveSpotifyClientId = saveSpotifyClientId,
-                    onConnectSpotify = { inlineClientId, preferApp -> connectSpotify(inlineClientId, preferApp) },
-                    onDisconnectSpotify = {
-                        container.spotifyAuth.disconnect()
-                        spotifyUserName = null
-                    },
-                    onRequestBatteryExemption = { ConsoleActions.requestBatteryExemption(context) },
-                    onOpenAppSettings = { ConsoleActions.openAppDetails(context) },
-                    onUpdateSettings = container.settingsRepo::update,
-                    onModelsChanged = container::refreshKeys,
-                    onExport = container.settingsRepo::exportJson,
-                    onImport = container.settingsRepo::importJson,
-                    onShareDiagnostics = { ConsoleActions.shareDiagnostics(context, container) },
-                    onClearCache = {
-                        scope.launch {
-                            withContext(Dispatchers.IO) { File(context.cacheDir, "breaks").deleteRecursively() }
-                            container.deviceProbe.poll()
-                            container.telemetry.updateDevice(container.deviceProbe.health.value)
-                        }
-                    },
+                    connectSpotify = connectSpotify,
+                    doctorReport = doctorReport,
+                    onDoctorReport = { doctorReport = it },
+                    onRelaunchOnboarding = { showOnboarding = true },
                 )
             }
         }
