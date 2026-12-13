@@ -83,10 +83,13 @@ class AndroidKeystoreSecretCipher(
     }
 
     override fun encrypt(plaintext: ByteArray): ByteArray {
-        val iv = ByteArray(SecretCipher.IV_LENGTH_BYTES)
-        SecureRandom().nextBytes(iv)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, masterKey(), GCMParameterSpec(SecretCipher.GCM_TAG_BITS, iv))
+        // Android Keystore forbids caller-provided IVs when randomized encryption is enabled (default).
+        cipher.init(Cipher.ENCRYPT_MODE, masterKey())
+        val iv = cipher.iv
+        require(iv != null && iv.size == SecretCipher.IV_LENGTH_BYTES) {
+            "Unexpected AndroidKeyStore GCM IV size: ${iv?.size}"
+        }
         return iv + cipher.doFinal(plaintext)
     }
 
