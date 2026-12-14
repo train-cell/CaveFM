@@ -44,7 +44,12 @@ class SpotifyApiClient(
     var lastError: String? = null
         private set
 
-    suspend fun currentUserDisplayName(): String? = get("/me")?.get("display_name")?.jsonPrimitive?.contentOrNull
+    suspend fun currentUserDisplayName(): String? =
+        get("/me")?.let { me ->
+            val name = me["display_name"]?.jsonPrimitive?.contentOrNull ?: me["id"]?.jsonPrimitive?.contentOrNull
+            val product = me["product"]?.jsonPrimitive?.contentOrNull
+            if (name != null && product != null) "$name • $product" else name
+        }
 
     suspend fun state(): TrackInfo? {
         val root = get("/me/player") ?: return null

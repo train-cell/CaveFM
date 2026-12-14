@@ -80,7 +80,7 @@ class SpotifyAuthManager(
         val challenge = Pkce.challengeFrom(pendingVerifier)
         val encodedScope = enc(SCOPE).replace("+", "%20")
         return "$authorizeUrl?client_id=${enc(cid)}&response_type=code&redirect_uri=${enc(redirectUri)}" +
-            "&scope=$encodedScope&state=${enc(state)}&code_challenge=$challenge&code_challenge_method=S256"
+            "&scope=$encodedScope&state=${enc(state)}&code_challenge=$challenge&code_challenge_method=S256&show_dialog=true"
     }
 
     /** Verifies OAuth CSRF state when a pending flow exists. */
