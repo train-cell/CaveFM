@@ -103,15 +103,27 @@ fun CaveFmNavHost(
     val activity = context as? MainActivity
     LaunchedEffect(stationState.kiosk) { activity?.setKioskImmersive(stationState.kiosk) }
 
-    val connectSpotify: () -> Unit = {
-        val state =
-            UUID
-                .randomUUID()
-                .toString()
-                .replace("-", "")
-                .take(24)
-        val url = container.spotifyAuth.authUrl(state = state)
-        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
+    val saveSpotifyClientId: (String) -> Unit = { raw ->
+        val cleaned = raw.replace(Regex("\\s+"), "")
+        container.secureStorage.spotifyClientId = cleaned
+        container.syncRedactorSecrets()
+        spotifyClientId = cleaned
+    }
+
+    val connectSpotify: (String?) -> Unit = { inlineClientId ->
+        inlineClientId?.replace(Regex("\\s+"), "")?.takeIf { it.isNotBlank() }?.let(saveSpotifyClientId)
+        if (container.spotifyAuth.clientId.isBlank()) {
+            nav.navigate(Destination.Settings.name) { launchSingleTop = true }
+        } else {
+            val state =
+                UUID
+                    .randomUUID()
+                    .toString()
+                    .replace("-", "")
+                    .take(24)
+            val url = container.spotifyAuth.authUrl(state = state)
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
+        }
     }
 
     Scaffold(
@@ -158,7 +170,7 @@ fun CaveFmNavHost(
                     spotify = container.spotifyApi,
                     spotifyConnected = spotifyConnected,
                     personas = personas,
-                    onConnectSpotify = connectSpotify,
+                    onConnectSpotify = { connectSpotify(null) },
                     onPlayPlaylist = { pl -> scope.launch { ConsoleActions.playPlaylistOrLaunch(context, container, pl) } },
                     onDedicateTrack = { tr -> scope.launch { ConsoleActions.dedicateTrack(container, tr) } },
                     onAssign = { p, pl ->
@@ -240,12 +252,8 @@ fun CaveFmNavHost(
                         container.refreshKeys()
                         geminiKeys = container.secureStorage.geminiApiKeys()
                     },
-                    onSaveSpotifyClientId = {
-                        container.secureStorage.spotifyClientId = it
-                        container.syncRedactorSecrets()
-                        spotifyClientId = it
-                    },
-                    onConnectSpotify = connectSpotify,
+                    onSaveSpotifyClientId = saveSpotifyClientId,
+                    onConnectSpotify = { inlineClientId -> connectSpotify(inlineClientId) },
                     onDisconnectSpotify = {
                         container.spotifyAuth.disconnect()
                         spotifyUserName = null

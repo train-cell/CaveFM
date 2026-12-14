@@ -59,7 +59,7 @@ fun TelemetrySettingsScreen(
     onAddGeminiKey: (String) -> Unit,
     onRemoveGeminiKey: (String) -> Unit,
     onSaveSpotifyClientId: (String) -> Unit,
-    onConnectSpotify: () -> Unit,
+    onConnectSpotify: (String) -> Unit,
     onDisconnectSpotify: () -> Unit,
     onRequestBatteryExemption: () -> Unit,
     onOpenAppSettings: () -> Unit,
@@ -163,11 +163,18 @@ fun TelemetrySettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 trailingIcon = {
-                    TextButton(onClick = { onSaveSpotifyClientId(clientIdInput.trim()) }) { Text("Save") }
+                    TextButton(onClick = { onSaveSpotifyClientId(clientIdInput) }) { Text("Save") }
                 },
             )
+            if (spotifyClientId.isNotBlank()) {
+                Text("Saved Client ID: ${maskCredential(spotifyClientId)}", fontSize = 11.sp, color = MonitoringEmerald)
+            }
+            Text("Redirect URI: cavefm://spotify-callback", fontSize = 11.sp, color = TextMuted)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onConnectSpotify, enabled = !spotifyConnected && clientIdInput.isNotBlank()) { Text("Connect Spotify") }
+                Button(
+                    onClick = { onConnectSpotify(clientIdInput) },
+                    enabled = !spotifyConnected && clientIdInput.isNotBlank(),
+                ) { Text("Connect Spotify") }
                 Button(onClick = onDisconnectSpotify, enabled = spotifyConnected) { Text("Disconnect") }
             }
             Text(

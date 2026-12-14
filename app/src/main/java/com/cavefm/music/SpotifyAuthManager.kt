@@ -54,7 +54,7 @@ class SpotifyAuthManager(
     private val _reauthRequired = MutableStateFlow(false)
     val reauthRequired: StateFlow<Boolean> = _reauthRequired.asStateFlow()
 
-    val clientId: String get() = storage.spotifyClientId
+    val clientId: String get() = storage.spotifyClientId.replace(Regex("\\s+"), "")
 
     fun isConfigured(): Boolean = clientId.isNotBlank()
 
@@ -71,13 +71,16 @@ class SpotifyAuthManager(
         state: String,
         redirectUri: String = REDIRECT_URI,
     ): String {
+        val cid = clientId
+        require(cid.isNotBlank()) { "Spotify Client ID is required before connecting" }
         pendingVerifier = Pkce.newVerifier()
         pendingState = state
         storage.spotifyPendingVerifier = pendingVerifier
         storage.spotifyPendingState = state
         val challenge = Pkce.challengeFrom(pendingVerifier)
-        return "$authorizeUrl?client_id=$clientId&response_type=code&redirect_uri=${enc(redirectUri)}" +
-            "&scope=${enc(SCOPE)}&state=$state&code_challenge=$challenge&code_challenge_method=S256"
+        val encodedScope = enc(SCOPE).replace("+", "%20")
+        return "$authorizeUrl?client_id=${enc(cid)}&response_type=code&redirect_uri=${enc(redirectUri)}" +
+            "&scope=$encodedScope&state=${enc(state)}&code_challenge=$challenge&code_challenge_method=S256"
     }
 
     /** Verifies OAuth CSRF state when a pending flow exists. */

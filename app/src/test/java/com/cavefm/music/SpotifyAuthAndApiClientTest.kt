@@ -202,4 +202,16 @@ class SpotifyAuthAndApiClientTest {
             assertFalse(recreated.connected.value)
             assertTrue(recreated.reauthRequired.value)
         }
+
+    @Test
+    fun authUrlRejectsBlankClientIdAndStripsWhitespace() {
+        val emptyAuth = SpotifyAuthManager(http, storage, clock, server.url("/api/token").toString())
+        val failed = runCatching { emptyAuth.authUrl(state = "s1") }.isFailure
+        assertTrue("authUrl must reject blank clientId", failed)
+
+        storage.spotifyClientId = "  abcd1234ef56\n "
+        val url = emptyAuth.authUrl(state = "s2")
+        assertTrue(url.contains("client_id=abcd1234ef56&"))
+        assertTrue(url.contains("redirect_uri=cavefm%3A%2F%2Fspotify-callback"))
+    }
 }
