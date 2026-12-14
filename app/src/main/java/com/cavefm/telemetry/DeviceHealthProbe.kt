@@ -30,7 +30,7 @@ data class BatterySnapshot(
 )
 
 /**
- * 24/7 S22 hardware safety probe: battery %, temperature (with 2.5 °C
+ * 24/7 Android device hardware safety probe: battery %, temperature (with 2.5 °C
  * hysteresis to avoid alert flapping), disk, cache, memory, Bluetooth A2DP
  * and uptime. Emits [StationAlert.ThermalWarning] at >= 42.0 °C (clears at
  * <= 39.5 °C) and [StationAlert.DiskLow] below 500 MB.

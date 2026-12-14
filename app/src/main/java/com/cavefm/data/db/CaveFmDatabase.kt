@@ -5,7 +5,7 @@ import androidx.room.RoomDatabase
 
 /**
  * CaveFM relational store. Opened with SQLite WAL journaling for
- * flash-friendly 24/7 durability on the always-plugged S22.
+ * flash-friendly 24/7 durability on an always-plugged Android host.
  */
 @Database(
     entities = [

@@ -37,7 +37,7 @@ import com.cavefm.ui.theme.MonitoringEmerald
 import com.cavefm.ui.theme.TextMuted
 import java.util.Locale
 
-/** Observability, S22 hardware safety, encrypted BYOK credentials & station config. */
+/** Observability, 24/7 device hardware safety, encrypted BYOK credentials & station config. */
 @Composable
 fun TelemetrySettingsScreen(
     device: DeviceHealth,
@@ -81,7 +81,7 @@ fun TelemetrySettingsScreen(
         ScreenHeading("Telemetry & System", "24/7 hardware safety, BYOK vault & tuning")
 
         StudioCard {
-            Text("S22 HARDWARE", style = MaterialTheme.typography.labelLarge, color = TextMuted)
+            Text("DEVICE HARDWARE", style = MaterialTheme.typography.labelLarge, color = TextMuted)
             KeyValue("Battery", "${device.batteryPct}% • ${device.chargingSource}")
             val tempColor =
                 when {

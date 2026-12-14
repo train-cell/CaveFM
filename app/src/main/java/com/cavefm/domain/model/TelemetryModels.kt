@@ -23,7 +23,7 @@ data class KeyModelMetrics(
     fun isCooledDownAt(nowEpochMs: Long): Boolean = cooldownUntilEpochMs <= nowEpochMs
 }
 
-/** Live device + service health for the 24/7 S22 host. */
+/** Live device + service health for the 24/7 Android host. */
 data class DeviceHealth(
     val batteryPct: Int = -1,
     val batteryTempC: Float = -1f,
