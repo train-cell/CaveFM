@@ -191,7 +191,7 @@ class AndroidAudioPlayerTest {
             lateinit var player: AndroidAudioPlayer
             val factory = ThrowingSinkFactory(false, onWrite = { player.stopActive() })
             player = AndroidAudioPlayer(FakeFocus(), factory)
-            player.play(pcm, 24000)
+            assertFalse(player.play(pcm, 24000).success)
             assertTrue("stopActive must invoke sink.stop()", factory.last.stops >= 1)
         }
 
