@@ -72,4 +72,13 @@ class PromptBuilderTest {
         assertTrue(a.contains("Static"))
         assertTrue(a.contains(FxPreset.FM_BROADCAST.name) || a.contains("underground", ignoreCase = true))
     }
+
+    @Test
+    fun highEdginessActivatesCausticSatireWithoutHateSpeech() {
+        val sharp = prompts.systemInstruction(settings.copy(edginess = 9), persona, SegmentType.TRACK_BRIDGE, false)
+        val mild = prompts.systemInstruction(settings.copy(edginess = 3), persona, SegmentType.TRACK_BRIDGE, false)
+        assertTrue(sharp.contains("caustic", ignoreCase = true))
+        assertTrue(sharp.contains("zero hate speech", ignoreCase = true))
+        assertTrue(!mild.contains("caustic", ignoreCase = true))
+    }
 }

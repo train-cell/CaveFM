@@ -89,6 +89,7 @@ fun CaveFmNavHost(
     var assetCounts by remember { mutableStateOf(container.assetFactory.counts()) }
     var building by remember { mutableStateOf(false) }
     var buildProgress by remember { mutableStateOf<Pair<String, Float>?>(null) }
+    var auditioning by remember { mutableStateOf(false) }
     var auditionResult by remember { mutableStateOf<String?>(null) }
     var verifyResults by remember { mutableStateOf<List<KeyVerifyResult>>(emptyList()) }
     var geminiKeys by remember { mutableStateOf(container.secureStorage.geminiApiKeys()) }
@@ -206,10 +207,21 @@ fun CaveFmNavHost(
                         scope.launch { ConsoleActions.playWavFile(container, ConsoleActions.assetFile(context, script)) }
                     },
                     onAudition = { persona ->
-                        scope.launch { auditionResult = ConsoleActions.auditionPersona(container, persona, settings) }
+                        if (!auditioning) {
+                            auditioning = true
+                            auditionResult = "Writing ${persona.name}'s script…"
+                            scope.launch {
+                                auditionResult =
+                                    ConsoleActions.auditionPersona(container, persona, settings) { status ->
+                                        auditionResult = status
+                                    }
+                                auditioning = false
+                            }
+                        }
                     },
                     onSavePersona = { p -> scope.launch { container.personaRepo.upsert(p) } },
                     onDeletePersona = { p -> scope.launch { container.personaRepo.delete(p) } },
+                    auditioning = auditioning,
                     auditionResult = auditionResult,
                 )
             }

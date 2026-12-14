@@ -59,12 +59,26 @@ class PromptBuilder {
             } else {
                 "Single speaker. Output only the spoken words."
             }
+        val toneRule =
+            when {
+                settings.edginess >= 8 ->
+                    "Edginess ${settings.edginess}/10: razor-sharp, caustic GTA-style underground pirate satire. " +
+                        "Deliver biting, unfiltered deadpan cynicism aimed at modern absurdities (algorithms, influencers, " +
+                        "corporate buzzwords, traffic, overpriced coffee, toxic positivity, bad weather, sleepless nights). " +
+                        "Go straight for a punchy hook and a savage closing sting — zero fake radio politeness. " +
+                        "Strictly zero hate speech and zero slurs."
+                settings.edginess >= 5 ->
+                    "Edginess ${settings.edginess}/10: sharp cynical GTA-style satire, witty teasing of daily routines, " +
+                        "zero hate speech, zero slurs."
+                else ->
+                    "Edginess ${settings.edginess}/10: dry understated underground wit, zero hate speech, zero slurs."
+            }
         return buildString {
             append("You are ${persona.name}, ${persona.subtitle.ifBlank { "an underground FM DJ" }} on Cave FM 108.8.\n")
             append(persona.directorsNote.ifBlank { "Underground pirate radio host." })
             if (persona.styleRules.isNotBlank()) append(' ').append(persona.styleRules)
             append('\n').append(langRule).append('\n')
-            append("Edginess ${settings.edginess}/10: sharp GTA-style satire, zero hate speech, zero slurs.\n")
+            append(toneRule).append('\n')
             append("Segment: ${segment.name}.\n")
             append(formatRule).append('\n')
             append("Approved expressive tags (1-3 max, only when earned): ${allowedTags.joinToString(", ")}.\n")

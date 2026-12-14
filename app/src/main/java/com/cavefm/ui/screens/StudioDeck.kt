@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cavefm.domain.model.DirectorPhase
 import com.cavefm.domain.model.DjPersona
 import com.cavefm.ui.components.StudioCard
 import com.cavefm.ui.theme.CavernCobalt
@@ -120,6 +122,10 @@ fun StudioDeck(
             DeckButton("Force Break", Icons.Default.Mic, Modifier.weight(1f)) { vm.forceBreak() }
             DeckButton("Stinger", Icons.Default.GraphicEq, Modifier.weight(1f)) { vm.dropStinger() }
             DeckButton("Skit", Icons.Default.MusicNote, Modifier.weight(1f)) { vm.playSkit() }
+        }
+        if (state.phase == DirectorPhase.PRE_GENERATING) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Text("Generating live break…", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = GlacialCyan)
         }
         OutlinedTextField(
             value = sender,

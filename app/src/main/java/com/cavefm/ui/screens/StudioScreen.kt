@@ -49,6 +49,7 @@ fun StudioScreen(
     onAudition: (DjPersona) -> Unit,
     onSavePersona: (DjPersona) -> Unit,
     onDeletePersona: (DjPersona) -> Unit,
+    auditioning: Boolean = false,
     auditionResult: String?,
 ) {
     var editing by remember { mutableStateOf<DjPersona?>(null) }
@@ -130,13 +131,18 @@ fun StudioScreen(
                 }
             }
         }
-        auditionResult?.let {
+        if (auditioning || auditionResult != null) {
             item {
-                Text(it, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = GlacialCyan)
+                StudioCard {
+                    if (auditioning) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    auditionResult?.let {
+                        Text(it, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = GlacialCyan)
+                    }
+                }
             }
         }
         items(personas, key = { it.id }) { persona ->
-            PersonaCard(persona, onAudition, onEdit = { editing = persona })
+            PersonaCard(persona, auditioning, onAudition, onEdit = { editing = persona })
         }
     }
 }
@@ -144,6 +150,7 @@ fun StudioScreen(
 @Composable
 private fun PersonaCard(
     persona: DjPersona,
+    auditioning: Boolean,
     onAudition: (DjPersona) -> Unit,
     onEdit: () -> Unit,
 ) {
@@ -153,7 +160,9 @@ private fun PersonaCard(
                 Text(persona.name, fontWeight = FontWeight.Bold)
                 Text(persona.subtitle, fontSize = 12.sp, color = TextMuted)
             }
-            TextButton(onClick = { onAudition(persona) }) { Text("Test Voice") }
+            TextButton(onClick = { onAudition(persona) }, enabled = !auditioning) {
+                Text(if (auditioning) "Working…" else "Test Voice")
+            }
             TextButton(onClick = onEdit) { Text("Edit") }
         }
         KeyValue("Shift", "${persona.startHour}:00–${persona.endHour}:00")

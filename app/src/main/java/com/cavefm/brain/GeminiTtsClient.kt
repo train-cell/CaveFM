@@ -19,6 +19,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.Base64
+import java.util.concurrent.TimeUnit
 
 /** Typed failure when Gemini TTS returns missing or corrupt inline audio. */
 class TtsDecodeException(
@@ -52,9 +53,15 @@ interface TtsGateway {
  * `audio/wav` mime types. The API key travels only in the `x-goog-api-key` header.
  */
 class GeminiTtsClient(
-    private val http: OkHttpClient,
+    http: OkHttpClient,
     private val baseUrl: String = "https://generativelanguage.googleapis.com/v1beta",
 ) : TtsGateway {
+    private val http: OkHttpClient =
+        http
+            .newBuilder()
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(35, TimeUnit.SECONDS)
+            .build()
     private val json = Json { ignoreUnknownKeys = true }
     private val ratePattern = Regex("rate=(\\d+)")
 
@@ -119,7 +126,7 @@ class GeminiTtsClient(
 
     private fun decodeAudio(body: String): TtsAudio {
         val root = json.parseToJsonElement(body).jsonObject
-        val part =
+        val parts =
             root["candidates"]
                 ?.jsonArray
                 ?.firstOrNull()
@@ -128,10 +135,8 @@ class GeminiTtsClient(
                 ?.jsonObject
                 ?.get("parts")
                 ?.jsonArray
-                ?.firstOrNull()
-                ?.jsonObject
         val inline =
-            part?.get("inlineData")?.jsonObject
+            parts?.firstNotNullOfOrNull { it.jsonObject["inlineData"]?.jsonObject }
                 ?: throw TtsDecodeException("no inlineData in TTS response")
         val mimeType = inline["mimeType"]?.jsonPrimitive?.contentOrNull.orEmpty()
         val data = inline["data"]?.jsonPrimitive?.contentOrNull.orEmpty()

@@ -16,6 +16,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
 
 class GeminiHttpError(
     val code: Int,
@@ -37,9 +38,15 @@ interface LlmGateway {
  * the `x-goog-api-key` header — never in the URL query string.
  */
 class GeminiLlmClient(
-    private val http: OkHttpClient,
+    http: OkHttpClient,
     private val baseUrl: String = "https://generativelanguage.googleapis.com/v1beta",
 ) : LlmGateway {
+    private val http: OkHttpClient =
+        http
+            .newBuilder()
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .build()
     private val json = Json { ignoreUnknownKeys = true }
 
     override suspend fun generate(
@@ -59,6 +66,15 @@ class GeminiLlmClient(
                     }
                     putJsonObject("systemInstruction") {
                         putJsonArray("parts") { addJsonObject { put("text", systemInstruction) } }
+                    }
+                    putJsonObject("generationConfig") {
+                        put("temperature", 0.95)
+                        put("maxOutputTokens", 260)
+                        if (model.startsWith("gemini-3")) {
+                            putJsonObject("thinkingConfig") { put("thinkingLevel", "low") }
+                        } else if (model.startsWith("gemini-2.5")) {
+                            putJsonObject("thinkingConfig") { put("thinkingBudget", 0) }
+                        }
                     }
                 }
             val request =

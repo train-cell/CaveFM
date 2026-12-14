@@ -99,4 +99,28 @@ class GeminiTtsClientTest {
             val res = runCatching { client.synthesize("k", "tts-model", "", "s", "Charon") }
             assertTrue("Expected TtsDecodeException", res.exceptionOrNull() is TtsDecodeException)
         }
+
+    @Test
+    fun decodesInlineAudioEvenWhenPrecededByTextPartAndLlmSetsLowThinkingForGemini3() =
+        runTest {
+            val wav = WavCodec.encode(shortArrayOf(10, 20, 30), 24000)
+            val b64 = Base64.getEncoder().encodeToString(wav)
+            enqueue(
+                """{"candidates":[{"content":{"parts":[{"text":"thinking"},{"inlineData":{"mimeType":"audio/wav","data":"$b64"}}]}}]}""",
+            )
+            val audio = client.synthesize("k", "tts-model", "", "s", "Charon")
+            assertEquals(3, audio.samples.size)
+            server.takeRequest() // consume TTS request
+
+            val llm = GeminiLlmClient(OkHttpClient(), server.url("/v1beta").toString())
+            enqueue("""{"candidates":[{"content":{"parts":[{"text":"Καλησπέρα υπόγειο."}]}}]}""")
+            llm.generate("k", "gemini-3.8-flash", "sys", "usr")
+            val g3Body = server.takeRequest().body.readUtf8()
+            assertTrue("Gemini 3 must request low thinking", g3Body.contains("\"thinkingLevel\":\"low\""))
+
+            enqueue("""{"candidates":[{"content":{"parts":[{"text":"OK"}]}}]}""")
+            llm.generate("k", "gemma-4-31b-it", "sys", "usr")
+            val gemmaBody = server.takeRequest().body.readUtf8()
+            assertTrue("Gemma must omit thinkingConfig", !gemmaBody.contains("thinkingConfig"))
+        }
 }

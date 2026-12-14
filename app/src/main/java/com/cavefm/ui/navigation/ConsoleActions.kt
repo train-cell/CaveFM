@@ -27,9 +27,11 @@ internal object ConsoleActions {
         container: AppContainer,
         persona: DjPersona,
         settings: StationSettings,
+        onStatus: (String) -> Unit = {},
     ): String =
         withContext(Dispatchers.Default) {
             runCatching {
+                onStatus("Writing ${persona.name}'s script…")
                 val script =
                     container.scriptGenerator.generate(
                         ScriptRequest(
@@ -50,25 +52,55 @@ internal object ConsoleActions {
                             twoSpeaker = false,
                         ),
                     )
-                val ttsSel = container.router.selectTts()
+                onStatus("Rendering ${persona.voiceName} voice (LLM ${script.llmMs}ms)…")
                 val ttsStart = container.clock.epochMillis()
-                val audio =
-                    container.ttsClient.synthesize(
-                        ttsSel.key.apiKey,
-                        ttsSel.model,
-                        persona.directorsNote,
-                        script.text,
-                        persona.voiceName,
-                    )
-                container.router.recordSuccess(ttsSel.key.keyId, ttsSel.model)
+                val (ttsSel, audio) = synthesizeAuditionWithFailover(container, persona, script.text)
                 val ttsMs = container.clock.epochMillis() - ttsStart
                 val dspStart = container.clock.epochMillis()
-                val mastered = BroadcastDspChain.process(audio.samples, audio.sampleRate, persona.fxPreset)
+                val trimmed = BroadcastDspChain.trimSilenceAndFade(audio.samples, audio.sampleRate)
+                val mastered = BroadcastDspChain.process(trimmed, audio.sampleRate, persona.fxPreset)
                 val dspMs = container.clock.epochMillis() - dspStart
+                val summary =
+                    "LLM ${script.llmMs}ms (${script.llmModel}) • TTS ${ttsMs}ms (${ttsSel.model}) • DSP ${dspMs}ms — ${script.text.take(
+                        72,
+                    )}"
+                onStatus(summary)
+                container.logger.i("Audition OK: $summary")
                 container.player.play(mastered, audio.sampleRate)
-                "LLM ${script.llmMs}ms • TTS ${ttsMs}ms • DSP ${dspMs}ms — ${script.text.take(72)}"
-            }.getOrElse { "Audition failed: ${it.message}" }
+                summary
+            }.getOrElse { err ->
+                container.logger.w("Audition failed: ${err.message}", err)
+                "Audition failed: ${err.message}"
+            }
         }
+
+    private suspend fun synthesizeAuditionWithFailover(
+        container: AppContainer,
+        persona: DjPersona,
+        scriptText: String,
+    ): Pair<com.cavefm.brain.RouterSelection, com.cavefm.brain.TtsAudio> {
+        while (true) {
+            val sel = container.router.selectTts()
+            try {
+                val audio =
+                    container.ttsClient.synthesize(
+                        sel.key.apiKey,
+                        sel.model,
+                        persona.directorsNote,
+                        scriptText,
+                        persona.voiceName,
+                    )
+                container.router.recordSuccess(sel.key.keyId, sel.model)
+                return sel to audio
+            } catch (e: com.cavefm.brain.GeminiHttpError) {
+                container.router.recordError(sel.key.keyId, sel.model, e.code, e.body)
+                container.logger.w("Audition TTS HTTP ${e.code} on ${sel.model}; failing over")
+            } catch (e: Exception) {
+                container.router.recordIoError(sel.key.keyId, sel.model)
+                container.logger.w("Audition TTS error on ${sel.model}: ${e.message}; failing over")
+            }
+        }
+    }
 
     suspend fun playWavFile(
         container: AppContainer,
