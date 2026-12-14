@@ -29,9 +29,9 @@ import com.cavefm.domain.defaults.DefaultStationBible
 import com.cavefm.domain.model.DjPersona
 import com.cavefm.domain.model.PrebuiltScript
 import com.cavefm.radio.AssetCounts
+import com.cavefm.ui.components.CaveCard
 import com.cavefm.ui.components.KeyValue
 import com.cavefm.ui.components.ScreenHeading
-import com.cavefm.ui.components.StudioCard
 import com.cavefm.ui.theme.GlacialCyan
 import com.cavefm.ui.theme.TextMuted
 
@@ -51,6 +51,22 @@ fun StudioScreen(
     onDeletePersona: (DjPersona) -> Unit,
     auditioning: Boolean = false,
     auditionResult: String?,
+    preview: com.cavefm.radio.PipelineStepperState = com.cavefm.radio.PipelineStepperState(),
+    formatClockConfig: com.cavefm.domain.model.FormatClockConfig =
+        com.cavefm.domain.model
+            .FormatClockConfig(),
+    pendingShoutouts: List<com.cavefm.data.db.ShoutoutEntity> = emptyList(),
+    onCancelShoutout: (Long) -> Unit = {},
+    onRetryShoutout: (Long) -> Unit = {},
+    onCompare: ((DjPersona) -> Unit)? = null,
+    onRepair: (() -> Unit)? = null,
+    inspections: Map<String, String> = emptyMap(),
+    extras: @Composable () -> Unit = {},
+    station: com.cavefm.ui.viewmodel.StationUiState? = null,
+    settings: com.cavefm.domain.model.StationSettings =
+        com.cavefm.domain.model
+            .StationSettings(),
+    onRoute: () -> Unit = {},
 ) {
     var editing by remember { mutableStateOf<DjPersona?>(null) }
     var creating by remember { mutableStateOf(false) }
@@ -59,6 +75,12 @@ fun StudioScreen(
     if (creating || editing != null) {
         BroadcasterEditorDialog(
             initial = editing,
+            personas = personas,
+            onAudition = onAudition,
+            auditioning = auditioning,
+            auditionResult = auditionResult,
+            preview = preview,
+            onCompare = onCompare,
             onDismiss = {
                 creating = false
                 editing = null
@@ -75,8 +97,9 @@ fun StudioScreen(
         )
     }
 
+    val now = stationTime(settings.timezone)
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
+        modifier = Modifier.fillMaxSize().stationSurface().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -86,12 +109,56 @@ fun StudioScreen(
             }
         }
         item {
-            StudioCard {
+            if (station == null) {
+                ShiftStrip(personas)
+            } else {
+                ProgramPreview(
+                    station,
+                    settings,
+                    now.format(
+                        java.time.format.DateTimeFormatter
+                            .ofPattern("HH:mm  z", java.util.Locale.ENGLISH),
+                    ),
+                    now.hour,
+                    personas,
+                    pendingShoutouts,
+                    assetCounts.fallbacks,
+                    station.currentTrack?.let { rememberInterpolatedProgressMs(it) } ?: 0L,
+                    { editing = it },
+                    onRoute,
+                )
+            }
+        }
+        item { extras() }
+        item { HourRehearsalCard(personas, formatClockConfig, pendingShoutouts.size, now.hour) }
+        if (pendingShoutouts.isNotEmpty()) {
+            item { ShoutoutInboxCard(pendingShoutouts, onCancelShoutout, onRetryShoutout) }
+        }
+        item {
+            CaveCard {
                 Text("ASSET FACTORY", style = MaterialTheme.typography.labelLarge, color = TextMuted)
                 KeyValue("SFX", "${assetCounts.sfx}/3")
                 KeyValue("Stingers", "${assetCounts.stingers}/15")
                 KeyValue("Parody Skits", "${assetCounts.skits}/10")
                 KeyValue("Fallbacks", "${assetCounts.fallbacks}/10")
+                if (inspections.isNotEmpty()) {
+                    Text(
+                        inspections.values
+                            .groupingBy {
+                                it
+                            }.eachCount()
+                            .entries
+                            .joinToString(" · ") { "${it.value} ${it.key.lowercase()}" },
+                        color = TextMuted,
+                    )
+                    if (onRepair != null &&
+                        inspections.values.any {
+                            it != "VALID"
+                        }
+                    ) {
+                        TextButton(onClick = onRepair, enabled = !building) { Text("Rebuild unhealthy clips") }
+                    }
+                }
                 if (building && buildProgress != null) {
                     LinearProgressIndicator(progress = { buildProgress.second }, modifier = Modifier.fillMaxWidth())
                 }
@@ -113,7 +180,7 @@ fun StudioScreen(
         if (showAssets) {
             val scripts = DefaultStationBible.stingers + DefaultStationBible.parodySkits + DefaultStationBible.offlineFallbacks
             items(scripts, key = { "${it.segmentType}_${it.id}" }) { script ->
-                StudioCard {
+                CaveCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(
@@ -123,6 +190,10 @@ fun StudioScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            inspections[
+                                com.cavefm.radio.AssetManifestStore
+                                    .keyOf(script),
+                            ]?.let { Text(it, color = GlacialCyan) }
                             Text(script.text, fontSize = 12.sp, color = TextMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                         TextButton(onClick = { onPreviewScript(script) }) { Text("Play") }
@@ -132,8 +203,9 @@ fun StudioScreen(
             }
         }
         if (auditioning || auditionResult != null) {
+            item { PipelineStepperCard(preview) }
             item {
-                StudioCard {
+                CaveCard {
                     if (auditioning) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     auditionResult?.let {
                         Text(it, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = GlacialCyan)
@@ -154,7 +226,7 @@ private fun PersonaCard(
     onAudition: (DjPersona) -> Unit,
     onEdit: () -> Unit,
 ) {
-    StudioCard {
+    CaveCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(persona.name, fontWeight = FontWeight.Bold)
