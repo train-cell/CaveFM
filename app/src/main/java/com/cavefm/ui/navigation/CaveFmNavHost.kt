@@ -85,6 +85,7 @@ fun CaveFmNavHost(
         .observePending()
         .collectAsStateWithLifecycle(emptyList())
     val spotifyConnected by container.spotifyAuth.connected.collectAsStateWithLifecycle()
+    val debugLogs by container.logger.entries.collectAsStateWithLifecycle()
 
     var assetCounts by remember { mutableStateOf(container.assetFactory.counts()) }
     var building by remember { mutableStateOf(false) }
@@ -173,6 +174,7 @@ fun CaveFmNavHost(
                     personas = personas,
                     onConnectSpotify = { connectSpotify(null) },
                     onPlayPlaylist = { pl -> scope.launch { ConsoleActions.playPlaylistOrLaunch(context, container, pl) } },
+                    onPlayTracks = { tracks -> scope.launch { ConsoleActions.playTracksOrLaunch(context, container, tracks) } },
                     onDedicateTrack = { tr -> scope.launch { ConsoleActions.dedicateTrack(container, tr) } },
                     onAssign = { p, pl ->
                         scope.launch { container.personaRepo.upsert(p.copy(assignedPlaylistUri = pl.uri, assignedPlaylistName = pl.name)) }
@@ -228,9 +230,11 @@ fun CaveFmNavHost(
             composable(Destination.Transcripts.name) {
                 TranscriptsScreen(
                     entries = transcripts,
+                    debugLogs = debugLogs,
                     onReplay = { entry ->
                         entry.audioFilePath?.let { path -> scope.launch { ConsoleActions.playWavFile(container, File(path)) } }
                     },
+                    onShareLogs = { ConsoleActions.shareDiagnostics(context, container) },
                 )
             }
             composable(Destination.Settings.name) {

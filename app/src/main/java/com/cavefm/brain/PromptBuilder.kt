@@ -38,6 +38,10 @@ class PromptBuilder {
             "Καλώς ήρθατε πίσω",
             "Μείνετε συντονισμένοι",
             "Αυτό ήταν ένα καταπληκτικό κομμάτι",
+            "ας βουτήξουμε",
+            "κρατήστε τα καπέλα σας",
+            "σε κάνει να νιώθεις",
+            "ενεργοποιήστε τη μέρα σας",
         )
 
     fun systemInstruction(
@@ -49,9 +53,17 @@ class PromptBuilder {
         val language = persona.effectiveLanguage(settings.language)
         val langRule =
             when (language) {
-                LanguageMode.EL -> "Respond in natural spoken Greek."
+                LanguageMode.EL ->
+                    "Speak authentic, idiomatic everyday Athenian Greek (καθομιλουμένη). NEVER translate English idioms literally — " +
+                        "write the way a real Greek radio host actually speaks (short punchy sentences, natural particles like " +
+                        "«λοιπόν», «κοίτα», «φάση», «έλα τώρα», «ρε συ», natural Greek syntax, zero Google-Translate phrasing)."
                 LanguageMode.EN -> "Respond in natural spoken English."
-                LanguageMode.BILINGUAL -> "Mix natural Greek and English the way an Athens pirate DJ actually talks."
+                LanguageMode.BILINGUAL ->
+                    "Bilingual Athens pirate FM: mix authentic everyday Athenian Greek and English — " +
+                        "speak ~75% natural spoken Greek (καθομιλουμένη) and weave in English ONLY where Greeks " +
+                        "naturally code-switch (song/artist names, music/club/tech slang, short punchy English hooks). " +
+                        "NEVER sound like translated English into Greek — use natural Greek rhythm, colloquial " +
+                        "expressions («λοιπόν», «τι φάση», «άστο», «έλα τώρα», «άκου») and zero Google-Translate phrasing."
             }
         val formatRule =
             if (twoSpeaker) {

@@ -1,27 +1,20 @@
 package com.cavefm.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,26 +26,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
 import com.cavefm.domain.model.DjPersona
 import com.cavefm.domain.model.SpotifyPlaylist
 import com.cavefm.domain.model.TrackInfo
 import com.cavefm.music.SpotifyApiClient
 import com.cavefm.ui.components.ScreenHeading
 import com.cavefm.ui.components.StudioCard
-import com.cavefm.ui.theme.CavernCobalt
 import com.cavefm.ui.theme.GlacialCyan
 import com.cavefm.ui.theme.MonitoringEmerald
 import com.cavefm.ui.theme.TextMuted
 import kotlinx.coroutines.launch
 
-/** Native Spotify playlist picker with direct playback, shift assignment & track dedications. */
+/** Native Spotify playlist & Liked Songs picker with direct playback, shift assignment & dedications. */
 @Composable
 fun PlaylistsScreen(
     spotify: SpotifyApiClient,
@@ -60,38 +48,48 @@ fun PlaylistsScreen(
     personas: List<DjPersona>,
     onConnectSpotify: () -> Unit,
     onPlayPlaylist: (SpotifyPlaylist) -> Unit,
+    onPlayTracks: (List<TrackInfo>) -> Unit,
     onDedicateTrack: (TrackInfo) -> Unit,
     onAssign: (DjPersona, SpotifyPlaylist) -> Unit,
 ) {
     var playlists by remember { mutableStateOf<List<SpotifyPlaylist>>(emptyList()) }
+    var liked by remember { mutableStateOf<List<TrackInfo>>(emptyList()) }
+    var showLiked by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<TrackInfo>>(emptyList()) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
+    suspend fun reloadAll() {
+        loading = true
+        playlists = runCatching { spotify.playlists() }.getOrDefault(emptyList())
+        val plErr = spotify.lastError
+        liked = runCatching { spotify.likedTracks() }.getOrDefault(emptyList())
+        val likedErr = spotify.lastError
+        loading = false
+        statusMessage =
+            when {
+                plErr != null -> plErr
+                showLiked && likedErr != null -> "$likedErr (tap Reconnect Spotify to grant Liked Songs)"
+                else -> "Loaded ${playlists.size} playlists • ${liked.size} liked songs"
+            }
+    }
+
     LaunchedEffect(spotifyConnected) {
-        if (spotifyConnected) {
-            playlists = runCatching { spotify.playlists() }.getOrDefault(emptyList())
-        }
+        if (spotifyConnected) reloadAll()
     }
 
     Column(
         modifier = Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                ScreenHeading("Playlists", "Play now or bind a playlist per shift")
+                ScreenHeading("Playlists", "Your Spotify playlists, Liked Songs & shifts")
             }
             if (spotifyConnected) {
-                IconButton(
-                    onClick = {
-                        scope.launch {
-                            playlists = runCatching { spotify.playlists() }.getOrDefault(emptyList())
-                            statusMessage = "Loaded ${playlists.size} playlists"
-                        }
-                    },
-                ) { Icon(Icons.Default.Refresh, "Refresh playlists") }
+                IconButton(onClick = { scope.launch { reloadAll() } }) { Icon(Icons.Default.Refresh, "Refresh") }
             }
         }
 
@@ -108,19 +106,9 @@ fun PlaylistsScreen(
             return
         }
 
-        if (personas.isNotEmpty()) {
-            StudioCard {
-                Text("SHIFT AUTOMATION", style = MaterialTheme.typography.labelLarge, color = TextMuted)
-                personas.forEach { p ->
-                    Text(
-                        "${p.name} (${p.startHour}:00–${p.endHour}:00): ${p.assignedPlaylistName ?: "Unassigned"}",
-                        fontSize = 12.sp,
-                        color = if (p.assignedPlaylistUri != null) MonitoringEmerald else TextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TabChip("Playlists (${playlists.size})", !showLiked) { showLiked = false }
+            TabChip("♥ Liked Songs (${liked.size})", showLiked) { showLiked = true }
         }
 
         OutlinedTextField(
@@ -158,66 +146,59 @@ fun PlaylistsScreen(
                         }.padding(vertical = 4.dp),
             )
         }
-        statusMessage?.let { Text(it, fontSize = 12.sp, color = MonitoringEmerald) }
-
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(playlists, key = { it.id }) { playlist ->
-                PlaylistCard(playlist, personas, onPlayPlaylist, onAssign)
-            }
+        statusMessage?.let {
+            Text(it, fontSize = 12.sp, color = if ("HTTP" in it || "error" in it) GlacialCyan else MonitoringEmerald)
         }
-    }
-}
+        if (loading) Text("Loading from Spotify…", fontSize = 12.sp, color = TextMuted)
 
-@Composable
-private fun PlaylistCard(
-    playlist: SpotifyPlaylist,
-    personas: List<DjPersona>,
-    onPlay: (SpotifyPlaylist) -> Unit,
-    onAssign: (DjPersona, SpotifyPlaylist) -> Unit,
-) {
-    StudioCard {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(
-                Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center,
-            ) {
-                AsyncImage(
-                    model = playlist.imageUrl,
-                    contentDescription = playlist.name,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                )
+        if (!showLiked) {
+            if (playlists.isEmpty() && !loading) {
+                StudioCard {
+                    Text("No playlists returned yet.", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "If you just connected or updated permissions, tap Reconnect Spotify to refresh scopes.",
+                        fontSize = 12.sp,
+                        color = TextMuted,
+                    )
+                    Button(onClick = onConnectSpotify) { Text("Reconnect Spotify") }
+                }
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(playlists, key = { it.id }) { playlist ->
+                        PlaylistCard(playlist, personas, onPlayPlaylist, onAssign)
+                    }
+                }
             }
-            Column(Modifier.weight(1f)) {
-                Text(playlist.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${playlist.owner.ifBlank { "Spotify" }} • ${playlist.trackCount} tracks", fontSize = 12.sp, color = TextMuted)
-            }
-            Box(
-                Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(CavernCobalt)
-                    .clickable { onPlay(playlist) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Default.PlayArrow, "Play playlist")
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            personas.forEach { persona ->
-                val assigned = persona.assignedPlaylistUri == playlist.uri
-                Text(
-                    if (assigned) "✓ ${persona.name}" else persona.name,
-                    fontSize = 11.sp,
-                    fontWeight = if (assigned) FontWeight.Bold else FontWeight.Normal,
-                    color = if (assigned) GlacialCyan else TextMuted,
-                    modifier =
-                        Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (assigned) CavernCobalt.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable { onAssign(persona, playlist) }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                )
+        } else {
+            if (liked.isEmpty() && !loading) {
+                StudioCard {
+                    Text("No Liked Songs loaded yet.", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Tap Reconnect Spotify once to grant the user-library-read permission for Liked Songs.",
+                        fontSize = 12.sp,
+                        color = TextMuted,
+                    )
+                    Button(onClick = onConnectSpotify) { Text("Reconnect Spotify") }
+                }
+            } else {
+                Button(onClick = { onPlayTracks(liked) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("♥ Play Liked Songs (${liked.size})")
+                }
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(liked, key = { it.id }) { track ->
+                        LikedTrackRow(
+                            track = track,
+                            onPlay = {
+                                val start = liked.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                                onPlayTracks(liked.drop(start))
+                            },
+                            onDedicate = {
+                                onDedicateTrack(track)
+                                statusMessage = "Queued dedication: ${track.displayName}"
+                            },
+                        )
+                    }
+                }
             }
         }
     }

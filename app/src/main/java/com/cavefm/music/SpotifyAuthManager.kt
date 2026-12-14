@@ -181,7 +181,7 @@ class SpotifyAuthManager(
         const val REDIRECT_URI = "cavefm://spotify-callback"
         const val SCOPE =
             "user-read-playback-state user-modify-playback-state user-read-currently-playing " +
-                "playlist-read-private playlist-read-collaborative"
+                "playlist-read-private playlist-read-collaborative user-library-read"
         const val REFRESH_MARGIN_SEC = 60L
     }
 }

@@ -99,15 +99,18 @@ object BroadcastDspChain {
         val first = samples.indexOfFirst { abs(it) >= threshold }
         if (first < 0) return samples
         val last = samples.indexOfLast { abs(it) >= threshold }
-        val pad = (0.040 * sampleRate).roundToInt()
-        val start = (first - pad).coerceAtLeast(0)
-        val end = (last + pad).coerceAtMost(samples.lastIndex)
+        val leadPad = (0.045 * sampleRate).roundToInt()
+        val tailPad = (0.140 * sampleRate).roundToInt()
+        val start = (first - leadPad).coerceAtLeast(0)
+        val end = (last + tailPad).coerceAtMost(samples.lastIndex)
         val out = samples.copyOfRange(start, end + 1)
-        val fade = (0.010 * sampleRate).roundToInt().coerceAtMost(out.size / 2)
-        for (i in 0 until fade) {
-            val w = (0.5 * (1.0 - cos(PI * i / fade))).toFloat()
-            out[i] *= w
-            out[out.lastIndex - i] *= w
+        val fadeIn = (0.010 * sampleRate).roundToInt().coerceAtMost(out.size / 2)
+        val fadeOut = (0.025 * sampleRate).roundToInt().coerceAtMost(out.size / 2)
+        for (i in 0 until fadeIn) {
+            out[i] *= (0.5 * (1.0 - cos(PI * i / fadeIn))).toFloat()
+        }
+        for (i in 0 until fadeOut) {
+            out[out.lastIndex - i] *= (0.5 * (1.0 - cos(PI * i / fadeOut))).toFloat()
         }
         return out
     }

@@ -214,4 +214,34 @@ class SpotifyAuthAndApiClientTest {
         assertTrue(url.contains("client_id=abcd1234ef56&"))
         assertTrue(url.contains("redirect_uri=cavefm%3A%2F%2Fspotify-callback"))
     }
+
+    @Test
+    fun playlistsHandleJsonNull2026ItemsFieldPaginationAndLikedTracks() =
+        runTest {
+            val client = apiClient()
+            val nextUrl = server.url("/v1/me/playlists?limit=50&offset=50").toString()
+            server.enqueue(
+                MockResponse().setResponseCode(200).setBody(
+                    """{"items":[null,{"id":"p1","name":"Greek Night","uri":"spotify:playlist:p1","owner":{"display_name":"CaveHost"},"items":{"total":22},"images":[]}],"next":"$nextUrl"}""",
+                ),
+            )
+            server.enqueue(
+                MockResponse().setResponseCode(200).setBody(
+                    """{"items":[{"id":"p2","name":"Page Two","uri":"spotify:playlist:p2","owner":{"display_name":"CaveHost"},"tracks":{"total":10},"images":[]}],"next":null}""",
+                ),
+            )
+            val playlists = client.playlists()
+            assertEquals(2, playlists.size)
+            assertEquals(22, playlists[0].trackCount)
+            assertEquals("Page Two", playlists[1].name)
+
+            server.enqueue(
+                MockResponse().setResponseCode(200).setBody(
+                    """{"items":[{"track":{"id":"l1","name":"Nightcall","duration_ms":258000,"artists":[{"name":"Kavinsky"}],"album":{"images":[]}}}]}""",
+                ),
+            )
+            val liked = client.likedTracks()
+            assertEquals(1, liked.size)
+            assertEquals("l1", liked[0].id)
+        }
 }

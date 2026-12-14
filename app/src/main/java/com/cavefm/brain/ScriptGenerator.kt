@@ -36,6 +36,7 @@ class ScriptGenerator(
     private val router: GeminiRouter,
     private val prompts: PromptBuilder,
     private val clock: TimeProvider,
+    private val logger: com.cavefm.core.RedactedLogger? = null,
 ) {
     private val tagPattern = Regex("\\[[^\\]]*\\]")
     private val allowedTags = setOf("[sighs]", "[chuckles]", "[laughs]", "[whispers]", "[short pause]")
@@ -44,27 +45,33 @@ class ScriptGenerator(
         val system = prompts.systemInstruction(request.settings, request.persona, request.context.segment, request.twoSpeaker)
         val user = prompts.userContext(request.context, maxWordsFor(request))
         var repairs = 0
+        var providerAttempts = 0
         var lastError: Throwable? = null
 
-        repeat(2) { attempt ->
+        while (providerAttempts < MAX_PROVIDER_ATTEMPTS) {
             val selection = router.selectLlm()
+            providerAttempts++
             val started = clock.epochMillis()
             try {
                 val raw = llm.generate(selection.key.apiKey, selection.model, system, user)
+                val llmMs = clock.epochMillis() - started
                 router.recordSuccess(selection.key.keyId, selection.model)
                 var text = sanitize(raw)
                 text = trimOverLength(text, maxWordsFor(request))
                 if (text.isBlank()) {
                     repairs++
                     lastError = ScriptGenerationException("LLM returned empty script")
-                    return@repeat
+                    logger?.w("LLM ${selection.key.keyId}/${selection.model} returned blank (${llmMs}ms); repair #$repairs")
+                    if (repairs >= MAX_CONTENT_REPAIRS) break
+                    continue
                 }
-                if (request.twoSpeaker && !hasCallerLines(text) && attempt == 0) {
+                if (request.twoSpeaker && !hasCallerLines(text) && repairs == 0) {
                     repairs++
                     lastError = ScriptGenerationException("CALLER_BIT missing DJ:/CALLER: lines")
-                    return@repeat
+                    logger?.w("LLM ${selection.key.keyId}/${selection.model} missing CALLER lines; retrying once")
+                    continue
                 }
-                val llmMs = clock.epochMillis() - started
+                logger?.i("LLM OK ${selection.key.keyId}/${selection.model} in ${llmMs}ms (${text.length} chars)")
                 return GeneratedScript(
                     text = text,
                     avoidSummary =
@@ -81,14 +88,23 @@ class ScriptGenerator(
                     effectiveTwoSpeaker = request.twoSpeaker && hasCallerLines(text),
                 )
             } catch (e: GeminiHttpError) {
+                val elapsed = clock.epochMillis() - started
                 router.recordError(selection.key.keyId, selection.model, e.code, e.body)
+                logger?.w("LLM HTTP ${e.code} on ${selection.key.keyId}/${selection.model} (${elapsed}ms) -> rotating")
                 lastError = e
             } catch (e: Exception) {
+                val elapsed = clock.epochMillis() - started
                 router.recordIoError(selection.key.keyId, selection.model)
+                logger?.w("LLM error on ${selection.key.keyId}/${selection.model} (${elapsed}ms): ${e.message} -> rotating")
                 lastError = e
             }
         }
         throw lastError ?: ScriptGenerationException("Script generation failed")
+    }
+
+    companion object {
+        private const val MAX_PROVIDER_ATTEMPTS = 16
+        private const val MAX_CONTENT_REPAIRS = 2
     }
 
     private fun maxWordsFor(request: ScriptRequest): Int =

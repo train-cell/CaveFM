@@ -59,8 +59,9 @@ class GeminiTtsClient(
     private val http: OkHttpClient =
         http
             .newBuilder()
-            .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(35, TimeUnit.SECONDS)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(18, TimeUnit.SECONDS)
+            .callTimeout(22, TimeUnit.SECONDS)
             .build()
     private val json = Json { ignoreUnknownKeys = true }
     private val ratePattern = Regex("rate=(\\d+)")
@@ -74,7 +75,13 @@ class GeminiTtsClient(
         callerVoice: String?,
     ): TtsAudio =
         withContext(Dispatchers.IO) {
-            val prompt = if (directorNote.isBlank()) script else "$directorNote\n\n$script"
+            val cue =
+                if (directorNote.isBlank()) {
+                    "Deliver with natural, authentic native Greek and English pronunciation."
+                } else {
+                    "Deliver with natural, authentic native Greek and English pronunciation (no robotic translation accent). Direction: $directorNote"
+                }
+            val prompt = "$cue\n\n$script"
             val payload =
                 buildJsonObject {
                     putJsonArray("contents") {

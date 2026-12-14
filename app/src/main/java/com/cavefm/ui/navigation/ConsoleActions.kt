@@ -140,6 +140,22 @@ internal object ConsoleActions {
         }
     }
 
+    suspend fun playTracksOrLaunch(
+        context: Context,
+        container: AppContainer,
+        tracks: List<TrackInfo>,
+    ) {
+        val uris = tracks.map { "spotify:track:${it.id}" }
+        val ok = runCatching { container.spotifyApi.playUris(uris) }.getOrDefault(false)
+        if (!ok) {
+            uris.firstOrNull()?.let { firstUri ->
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, firstUri.toUri()).setPackage("com.spotify.music"))
+                }
+            }
+        }
+    }
+
     suspend fun dedicateTrack(
         container: AppContainer,
         track: TrackInfo,
@@ -159,11 +175,17 @@ internal object ConsoleActions {
         context: Context,
         container: AppContainer,
     ) {
-        val text = DiagnosticsExporter.prometheusText(container.telemetry.snapshot.value, container.redactor)
+        val prom = DiagnosticsExporter.prometheusText(container.telemetry.snapshot.value, container.redactor)
+        val logs =
+            container.logger
+                .recentLines()
+                .takeLast(80)
+                .joinToString("\n")
+        val text = "$prom\n\n# RECENT REDACTED LOGS\n$logs"
         context.startActivity(
             Intent.createChooser(
                 Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text),
-                "CaveFM redacted diagnostics",
+                "CaveFM redacted diagnostics & logs",
             ),
         )
     }

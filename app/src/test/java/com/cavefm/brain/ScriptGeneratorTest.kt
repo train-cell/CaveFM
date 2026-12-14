@@ -107,4 +107,35 @@ class ScriptGeneratorTest {
             assertEquals(2, fake.calls)
             assertTrue(res.exceptionOrNull() is ScriptGenerationException)
         }
+
+    @Test
+    fun failsOverAcrossMultipleKeysAndModelsOn503AndTimeout() =
+        runTest {
+            val clock = FakeClock()
+            val router =
+                GeminiRouter(
+                    keys = listOf(KeySlot("k0", "AIzaKey00000000000000000000"), KeySlot("k1", "AIzaKey11111111111111111111")),
+                    llmModels = listOf("gemini-3.8-flash", "gemini-3.6-flash", "gemini-4-hydrogen"),
+                    ttsModels = listOf("gemini-3.8-flash-tts"),
+                    clock = clock,
+                )
+            var calls = 0
+            val flakyLlm =
+                object : LlmGateway {
+                    override suspend fun generate(
+                        apiKey: String,
+                        model: String,
+                        systemInstruction: String,
+                        userPrompt: String,
+                    ): String {
+                        calls++
+                        if (calls <= 4) throw GeminiHttpError(503, "overloaded")
+                        return "Καλησπέρα από το υπόγειο, επιτέλους πέρασε το σήμα."
+                    }
+                }
+            val gen = ScriptGenerator(flakyLlm, router, PromptBuilder(), clock)
+            val out = gen.generate(request())
+            assertEquals(5, calls)
+            assertEquals("gemini-4-hydrogen", out.llmModel)
+        }
 }

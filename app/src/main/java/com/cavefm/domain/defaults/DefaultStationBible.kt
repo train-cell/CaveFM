@@ -21,8 +21,10 @@ object DefaultStationBible {
                 voiceName = "Charon",
                 fallbackVoiceName = "Fenrir",
                 fxPreset = FxPreset.FM_BROADCAST,
-                directorsNote = "Dry underground FM host, third black espresso, zero patience for morning traffic.",
-                styleRules = "Deadpan Greek cadence, sarcastic pauses, roasts traffic and toxic positivity. Never cheerful.",
+                directorsNote = "Dry Athenian underground FM host, third black espresso, zero patience for morning traffic.",
+                styleRules =
+                    "Natural everyday Athenian Greek with sharp English slang/titles. " +
+                        "Deadpan sarcastic pauses, roasts traffic and toxic positivity. Never cheerful.",
                 isDefault = true,
             ),
             DjPersona(
@@ -33,8 +35,10 @@ object DefaultStationBible {
                 voiceName = "Puck",
                 fallbackVoiceName = "Orus",
                 fxPreset = FxPreset.PIRATE_GRITTY,
-                directorsNote = "High-voltage club and fight-night announcer, leaning close to the mic.",
-                styleRules = "Punchy rhythm, infectious adrenaline, arena-walkout intros, live shoutouts and roasts.",
+                directorsNote = "High-voltage Athenian club and fight-night announcer, leaning close to the mic.",
+                styleRules =
+                    "Punchy modern Greek mixed naturally with club/music English. " +
+                        "Infectious adrenaline, sharp arena-walkout intros, live shoutouts and roasts.",
                 isDefault = true,
             ),
             DjPersona(
@@ -45,8 +49,10 @@ object DefaultStationBible {
                 voiceName = "Enceladus",
                 fallbackVoiceName = "Aoede",
                 fxPreset = FxPreset.LATE_NIGHT_INTIMATE,
-                directorsNote = "Hypnotic 3 AM pirate-radio voice, very close mic, unhurried cinematic cadence.",
-                styleRules = "3 AM philosophy, urban legends, eerie signal-interference lore. Never rush a sentence.",
+                directorsNote = "Hypnotic 3 AM Athens pirate-radio voice, very close mic, unhurried cinematic cadence.",
+                styleRules =
+                    "Intimate natural spoken Greek blended softly with English song titles & midnight phrases. " +
+                        "3 AM philosophy, urban legends, eerie signal-interference lore.",
                 isDefault = true,
             ),
         )

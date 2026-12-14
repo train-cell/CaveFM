@@ -27,6 +27,7 @@ class LiveBreakFactory(
     private val clock: TimeProvider,
     private val telemetry: com.cavefm.radio.TelemetrySink? = null,
     private val prebuiltAssetsRoot: File? = null,
+    private val logger: com.cavefm.core.RedactedLogger? = null,
 ) : BreakFactory {
     fun refresh(
         scripts: ScriptGenerator,
@@ -69,6 +70,7 @@ class LiveBreakFactory(
         }
         val dspMs = clock.epochMillis() - dspStart
         telemetry?.recordDsp(dspMs)
+        logger?.i("Break mastered ${request.segment}: LLM=${llmMs}ms(${script.llmModel}) TTS=${ttsMs}ms(${ttsSel.model}) DSP=${dspMs}ms")
 
         breaksDir.mkdirs()
         val file = File(breaksDir, "break_${clock.epochMillis()}.wav")
@@ -112,8 +114,10 @@ class LiveBreakFactory(
                 return sel to audio
             } catch (e: GeminiHttpError) {
                 router.recordError(sel.key.keyId, sel.model, e.code, e.body)
+                logger?.w("TTS HTTP ${e.code} on ${sel.key.keyId}/${sel.model} -> rotating")
             } catch (e: Exception) {
                 router.recordIoError(sel.key.keyId, sel.model)
+                logger?.w("TTS error on ${sel.key.keyId}/${sel.model}: ${e.message} -> rotating")
             }
         }
     }

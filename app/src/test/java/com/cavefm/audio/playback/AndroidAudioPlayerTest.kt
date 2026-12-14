@@ -35,6 +35,7 @@ class AndroidAudioPlayerTest {
         private val onWrite: () -> Unit = {},
     ) : PcmSink {
         var writes = 0
+        var drains = 0
         var stops = 0
         var releases = 0
 
@@ -42,6 +43,10 @@ class AndroidAudioPlayerTest {
             writes++
             onWrite()
             if (throwOnWrite) throw IllegalStateException("AudioTrack died")
+        }
+
+        override fun drain() {
+            drains++
         }
 
         override fun stop() {
@@ -188,5 +193,15 @@ class AndroidAudioPlayerTest {
             player = AndroidAudioPlayer(FakeFocus(), factory)
             player.play(pcm, 24000)
             assertTrue("stopActive must invoke sink.stop()", factory.last.stops >= 1)
+        }
+
+    @Test
+    fun normalPlaybackCallsDrainInsteadOfAbortFlush() =
+        runTest {
+            val factory = ThrowingSinkFactory(false)
+            val player = AndroidAudioPlayer(FakeFocus(), factory, sleeper = {})
+            assertTrue(player.play(pcm, 24000).success)
+            assertEquals("must drain audio buffer cleanly before release", 1, factory.last.drains)
+            assertEquals("must NOT abort/flush on normal completion", 0, factory.last.stops)
         }
 }

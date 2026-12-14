@@ -46,7 +46,7 @@ class GeminiKeyVerifier(
             val request =
                 Request
                     .Builder()
-                    .url("$baseUrl/models")
+                    .url("$baseUrl/models?pageSize=200")
                     .header("x-goog-api-key", slot.apiKey)
                     .get()
                     .build()
@@ -68,7 +68,7 @@ class GeminiKeyVerifier(
                     httpCode = resp.code,
                     availableModels = models,
                     missingConfiguredModels = missing,
-                    detail = if (missing.isEmpty()) "OK (${models.size} models)" else "OK (${missing.size} missing)",
+                    detail = if (missing.isEmpty()) "OK (${models.size} models)" else "OK (${models.size} live, ${missing.size} old)",
                 )
             }
         }.getOrElse { err ->
@@ -93,4 +93,51 @@ class GeminiKeyVerifier(
                 }?.toSet()
                 .orEmpty()
         }.getOrDefault(emptySet())
+
+    companion object {
+        private val EXCLUDE_LLM =
+            listOf(
+                "tts",
+                "image",
+                "embedding",
+                "audio",
+                "vision",
+                "veo",
+                "imagen",
+                "robotics",
+                "computer-use",
+                "pro",
+                "carbon",
+                "argon",
+                "neon",
+            )
+
+        /** Picks every available free-tier-friendly Flash / Hydrogen / Gemma text model in priority order. */
+        fun discoverFreeLlmModels(
+            available: Set<String>,
+            preferredOrder: List<String>,
+        ): List<String> {
+            val candidates =
+                available.filter { id ->
+                    val low = id.lowercase()
+                    val isFamily = low.startsWith("gemini-") || low.startsWith("gemma-")
+                    val isFree = "flash" in low || "hydrogen" in low || low.startsWith("gemma-")
+                    isFamily && isFree && EXCLUDE_LLM.none { it in low }
+                }
+            val ordered = preferredOrder.filter { it in available }
+            val extra = candidates.filterNot { it in ordered }.sortedDescending()
+            return (ordered + extra).distinct()
+        }
+
+        /** Picks every available Gemini TTS model in priority order. */
+        fun discoverTtsModels(
+            available: Set<String>,
+            preferredOrder: List<String>,
+        ): List<String> {
+            val candidates = available.filter { "tts" in it.lowercase() }
+            val ordered = preferredOrder.filter { it in available }
+            val extra = candidates.filterNot { it in ordered }.sortedDescending()
+            return (ordered + extra).distinct()
+        }
+    }
 }

@@ -44,8 +44,9 @@ class GeminiLlmClient(
     private val http: OkHttpClient =
         http
             .newBuilder()
-            .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(9, TimeUnit.SECONDS)
+            .callTimeout(12, TimeUnit.SECONDS)
             .build()
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -69,8 +70,8 @@ class GeminiLlmClient(
                     }
                     putJsonObject("generationConfig") {
                         put("temperature", 0.95)
-                        put("maxOutputTokens", 260)
-                        if (model.startsWith("gemini-3")) {
+                        put("maxOutputTokens", 1024)
+                        if (model.startsWith("gemini-3") || model.startsWith("gemini-4")) {
                             putJsonObject("thinkingConfig") { put("thinkingLevel", "low") }
                         } else if (model.startsWith("gemini-2.5")) {
                             putJsonObject("thinkingConfig") { put("thinkingBudget", 0) }

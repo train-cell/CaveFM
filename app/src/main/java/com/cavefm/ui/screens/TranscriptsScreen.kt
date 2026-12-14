@@ -47,19 +47,23 @@ import java.util.Locale
 private val FILTERS =
     listOf(
         "ALL" to "All",
+        "DEBUG" to "Debug Logs",
         "TRACK_BRIDGE" to "Live",
         "CALLER_BIT" to "Caller",
         "NEWS_BULLETIN" to "News",
         "LISTENER_SHOUTOUT" to "Shoutout",
         "PARODY_SKIT" to "Skit",
         "STINGER" to "Stinger",
+        "OFFLINE_FALLBACK" to "Fallback",
     )
 
-/** Real-time broadcast log with filter chips, split latencies, and cached WAV replay. */
+/** Real-time broadcast log with filter chips, live debug logs, split latencies & WAV replay. */
 @Composable
 fun TranscriptsScreen(
     entries: List<BroadcastLogEntity>,
+    debugLogs: List<String> = emptyList(),
     onReplay: (BroadcastLogEntity) -> Unit,
+    onShareLogs: () -> Unit = {},
 ) {
     var filter by remember { mutableStateOf("ALL") }
     val visible = remember(entries, filter) { if (filter == "ALL") entries else entries.filter { it.segmentType == filter } }
@@ -69,7 +73,10 @@ fun TranscriptsScreen(
         modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        ScreenHeading("Transcripts", "Strava-style broadcast log & audio replay")
+        Row(Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f)) { ScreenHeading("Transcripts & Logs", "Broadcast log, replay & redacted engine logs") }
+            TextButton(onClick = onShareLogs) { Text("Share Logs") }
+        }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(FILTERS) { (key, label) ->
                 val selected = filter == key
@@ -87,7 +94,17 @@ fun TranscriptsScreen(
                 )
             }
         }
-        if (visible.isEmpty()) {
+        if (filter == "DEBUG") {
+            if (debugLogs.isEmpty()) {
+                StudioCard { Text("No debug log lines yet.", color = TextMuted, fontSize = 13.sp) }
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(debugLogs.asReversed()) { line ->
+                        Text(line, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = TextMuted)
+                    }
+                }
+            }
+        } else if (visible.isEmpty()) {
             StudioCard {
                 Text("No segments aired yet for this filter.", color = TextMuted, fontSize = 13.sp)
             }

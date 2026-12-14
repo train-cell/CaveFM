@@ -68,7 +68,7 @@ class AppContainer(
 
     val secureStorage: SecureStorage = SecureStorage.fromContext(context)
     val redactor = SecretRedactor()
-    val logger = RedactedLogger(redactor)
+    val logger = RedactedLogger(redactor, logFile = File(context.filesDir, "logs/cavefm.log"))
     val settingsRepo: SettingsRepository =
         SettingsRepository(
             SharedPreferencesStore(
@@ -92,13 +92,13 @@ class AppContainer(
         GeminiRouter(keySlots(), settingsRepo.settings.value.llmModels, settingsRepo.settings.value.ttsModels, clock)
         private set
     private val prompts = PromptBuilder()
-    var scriptGenerator: ScriptGenerator = ScriptGenerator(GeminiLlmClient(http), router, prompts, clock)
+    var scriptGenerator: ScriptGenerator = ScriptGenerator(GeminiLlmClient(http), router, prompts, clock, logger)
         private set
     val ttsClient = GeminiTtsClient(http)
     val keyVerifier = GeminiKeyVerifier(http)
     val telemetry = TelemetryCollector()
     val deviceProbe = DeviceHealthProbe(context, clock)
-    val breakFactory = LiveBreakFactory(scriptGenerator, router, ttsClient, breaksCacheDir, clock, telemetry, assetsRoot)
+    val breakFactory = LiveBreakFactory(scriptGenerator, router, ttsClient, breaksCacheDir, clock, telemetry, assetsRoot, logger)
 
     private val _activeAlerts = MutableStateFlow<List<StationAlert>>(emptyList())
     val activeAlerts: StateFlow<List<StationAlert>> = _activeAlerts.asStateFlow()
@@ -123,7 +123,7 @@ class AppContainer(
                 settingsRepo.settings.value.ttsModels,
                 clock,
             )
-        scriptGenerator = ScriptGenerator(GeminiLlmClient(http), router, prompts, clock)
+        scriptGenerator = ScriptGenerator(GeminiLlmClient(http), router, prompts, clock, logger)
         breakFactory.refresh(scriptGenerator, router)
         telemetry.updateKeyMetrics(router.metrics())
     }
@@ -131,11 +131,27 @@ class AppContainer(
     suspend fun verifyGeminiKeys(): List<KeyVerifyResult> {
         val s = settingsRepo.settings.value
         val configured = (s.llmModels + s.ttsModels).distinct()
-        return keyVerifier.verifyKeys(keySlots(), configured)
+        val results = keyVerifier.verifyKeys(keySlots(), configured)
+        val live = results.firstOrNull { it.ok }?.availableModels.orEmpty()
+        if (live.isNotEmpty()) {
+            val llm = GeminiKeyVerifier.discoverFreeLlmModels(live, s.llmModels)
+            val tts = GeminiKeyVerifier.discoverTtsModels(live, s.ttsModels)
+            if (llm.isNotEmpty() || tts.isNotEmpty()) {
+                settingsRepo.update { cur ->
+                    cur.copy(
+                        llmModels = llm.ifEmpty { cur.llmModels },
+                        ttsModels = tts.ifEmpty { cur.ttsModels },
+                    )
+                }
+                refreshKeys()
+            }
+            logger.i("Verified ${results.size} key(s); live free LLM=${llm.joinToString()} | TTS=${tts.joinToString()}")
+        }
+        return results
     }
 
     val spotifyAuth = SpotifyAuthManager(http, secureStorage, clock)
-    val spotifyApi = SpotifyApiClient(http, spotifyAuth, clock = clock)
+    val spotifyApi = SpotifyApiClient(http, spotifyAuth, clock = clock, logger = logger)
     private val musicSource =
         object : MusicSource {
             override suspend fun state() = spotifyApi.state()
@@ -221,6 +237,7 @@ class AppContainer(
     init {
         syncRedactorSecrets()
         appScope.launch { personaRepo.seedDefaultsIfEmpty() }
+        appScope.launch { if (keySlots().isNotEmpty()) runCatching { verifyGeminiKeys() } }
         appScope.launch {
             var lastPersistMs = 0L
             while (true) {

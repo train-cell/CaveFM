@@ -1,11 +1,7 @@
 package com.cavefm.audio.playback
 
 import android.content.Context
-import android.media.AudioAttributes
-import android.media.AudioFocusRequest
-import android.media.AudioFormat
 import android.media.AudioManager
-import android.media.AudioTrack
 import com.cavefm.domain.model.AudioDuckMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -28,6 +24,10 @@ interface FocusController {
 interface PcmSink {
     fun write(samples: ShortArray)
 
+    /** Graceful end-of-stream drain (no flush!) so BT A2DP plays the final syllable. */
+    fun drain() {}
+
+    /** Immediate abort (pause + flush + stop) on STOP STATION / BT disconnect. */
     fun stop() {}
 
     fun release()
@@ -58,6 +58,7 @@ class AndroidAudioPlayer(
     private val music: MusicControl? = null,
     private val duckModeProvider: () -> AudioDuckMode = { AudioDuckMode.NATIVE_AUDIO_FOCUS_DUCK },
     private val duckSettleMs: Long = 180,
+    private val drainTailMs: Long = 350,
     private val sleeper: suspend (Long) -> Unit = { delay(it) },
 ) : AudioPlayer {
     constructor(
@@ -67,7 +68,7 @@ class AndroidAudioPlayer(
         duckMode: AudioDuckMode,
         duckSettleMs: Long = 180,
         sleeper: suspend (Long) -> Unit = { delay(it) },
-    ) : this(focus, sinkFactory, music, { duckMode }, duckSettleMs, sleeper)
+    ) : this(focus, sinkFactory, music, { duckMode }, duckSettleMs, 350, sleeper)
 
     private val _rmsLevel = MutableSharedFlow<Float>(extraBufferCapacity = 128)
     override val rmsLevel: Flow<Float> = _rmsLevel
@@ -106,6 +107,8 @@ class AndroidAudioPlayer(
             sink = sinkFactory.create(sampleRate, stereo = false)
             activeSink.set(sink)
             peak = streamChunks(sink, shorts, sampleRate)
+            sink.drain()
+            if (drainTailMs > 0) sleeper(drainTailMs)
             return PlaybackResult(shorts.size / sampleRate.toFloat(), peak, true)
         } catch (e: CancellationException) {
             throw e
@@ -127,6 +130,8 @@ class AndroidAudioPlayer(
         activeSink.set(sink)
         return try {
             val peak = streamChunks(sink, shorts, sampleRate)
+            sink.drain()
+            if (drainTailMs > 0) sleeper(drainTailMs)
             PlaybackResult(shorts.size / sampleRate.toFloat(), peak, true)
         } catch (e: CancellationException) {
             throw e
@@ -150,6 +155,8 @@ class AndroidAudioPlayer(
             sink = sinkFactory.create(sampleRate, stereo = false)
             activeSink.set(sink)
             val peak = streamChunks(sink, shorts, sampleRate)
+            sink.drain()
+            if (drainTailMs > 0) sleeper(drainTailMs)
             PlaybackResult(shorts.size / sampleRate.toFloat(), peak, true)
         } catch (e: CancellationException) {
             throw e
@@ -204,89 +211,5 @@ class AndroidAudioPlayer(
                 duckModeProvider = duckModeProvider,
             )
         }
-    }
-}
-
-/** Real AudioManager focus wrapper using AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK. */
-class AndroidFocusController(
-    private val audioManager: AudioManager,
-) : FocusController {
-    private var request: AudioFocusRequest? = null
-
-    override fun requestDuckFocus(): Boolean {
-        val attrs =
-            AudioAttributes
-                .Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build()
-        val req =
-            AudioFocusRequest
-                .Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-                .setAudioAttributes(attrs)
-                .setWillPauseWhenDucked(false)
-                .build()
-        request = req
-        return audioManager.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-    }
-
-    override fun abandonFocus() {
-        request?.let { audioManager.abandonAudioFocusRequest(it) }
-        request = null
-    }
-}
-
-/** Real AudioTrack PCM sink (MODE_STREAM, 16-bit). */
-class AndroidPcmSinkFactory : PcmSinkFactory {
-    override fun create(
-        sampleRate: Int,
-        stereo: Boolean,
-    ): PcmSink = AndroidPcmSink(sampleRate, stereo)
-}
-
-class AndroidPcmSink(
-    private val sampleRate: Int,
-    private val stereo: Boolean,
-) : PcmSink {
-    private val channelMask =
-        if (stereo) AudioFormat.CHANNEL_OUT_STEREO else AudioFormat.CHANNEL_OUT_MONO
-    private val minBuffer =
-        AudioTrack.getMinBufferSize(sampleRate, channelMask, AudioFormat.ENCODING_PCM_16BIT)
-    private val track: AudioTrack =
-        AudioTrack(
-            AudioAttributes
-                .Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build(),
-            AudioFormat
-                .Builder()
-                .setSampleRate(sampleRate)
-                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .setChannelMask(channelMask)
-                .build(),
-            (minBuffer * 4).coerceAtLeast(4096),
-            AudioTrack.MODE_STREAM,
-            0,
-        )
-
-    override fun write(samples: ShortArray) {
-        if (track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()
-        track.write(samples, 0, samples.size)
-    }
-
-    override fun stop() {
-        runCatching {
-            if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                track.pause()
-                track.flush()
-                track.stop()
-            }
-        }
-    }
-
-    override fun release() {
-        stop()
-        runCatching { track.release() }
     }
 }

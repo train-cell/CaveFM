@@ -52,7 +52,7 @@ data class AudioSettings(
 data class StationSettings(
     val stationName: String = "Cave FM",
     val frequency: String = "108.8 Underground",
-    val language: LanguageMode = LanguageMode.EL,
+    val language: LanguageMode = LanguageMode.BILINGUAL,
     val timezone: String = "Europe/Athens",
     val edginess: Int = 8,
     val city: String = "Athens",
@@ -68,14 +68,19 @@ data class StationSettings(
         listOf(
             "gemini-3.8-flash",
             "gemini-3.6-flash",
+            "gemini-4-hydrogen",
             "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite",
             "gemma-4-31b-it",
+            "gemini-2.5-flash",
+            "gemini-2.5-flash-lite",
         ),
     val ttsModels: List<String> =
         listOf(
             "gemini-3.8-flash-tts",
             "gemini-3.8-flash-lite-tts",
             "gemini-3.1-flash-tts-preview",
+            "gemini-2.5-flash-preview-tts",
         ),
     val audio: AudioSettings = AudioSettings(),
     val batteryTempWarnC: Float = 42.0f,

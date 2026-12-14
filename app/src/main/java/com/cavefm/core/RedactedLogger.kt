@@ -1,5 +1,12 @@
 package com.cavefm.core
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.CopyOnWriteArraySet
 
 /**
@@ -37,38 +44,78 @@ class SecretRedactor {
 
 /**
  * Logger that guarantees no secret ever appears in output: messages and
- * stack traces pass through [SecretRedactor] first.
+ * stack traces pass through [SecretRedactor] first, then go to Logcat, an
+ * in-memory 250-line ring buffer for in-app viewing/sharing, and an optional
+ * rotating log file (`filesDir/logs/cavefm.log`).
  */
 class RedactedLogger(
     private val redactor: SecretRedactor,
     private val tag: String = "CaveFM",
-    private val sink: (String) -> Unit = { android.util.Log.d(tag, it) },
+    private val logFile: File? = null,
+    private val sink: (String) -> Unit = { android.util.Log.i(tag, it) },
 ) {
-    fun d(message: String) = sink(redactor.redact(message))
+    private val lock = Any()
+    private val ring = ArrayDeque<String>(MAX_LINES)
+    private val _entries = MutableStateFlow<List<String>>(emptyList())
+    val entries: StateFlow<List<String>> = _entries.asStateFlow()
 
-    fun i(message: String) = sink(redactor.redact(message))
+    fun recentLines(): List<String> = synchronized(lock) { ring.toList() }
+
+    fun d(message: String) = emit("D", message)
+
+    fun i(message: String) = emit("I", message)
 
     fun w(
         message: String,
         error: Throwable? = null,
-    ) = sink(
-        redactor.redact(
-            buildString {
-                append(message)
-                if (error != null) append('\n').append(redactor.redact(error.stackTraceToString()))
-            },
-        ),
+    ) = emit(
+        "W",
+        buildString {
+            append(message)
+            if (error != null) append('\n').append(error.stackTraceToString())
+        },
     )
 
     fun e(
         message: String,
         error: Throwable? = null,
-    ) = sink(
-        redactor.redact(
-            buildString {
-                append(message)
-                if (error != null) append('\n').append(redactor.redact(error.stackTraceToString()))
-            },
-        ),
+    ) = emit(
+        "E",
+        buildString {
+            append(message)
+            if (error != null) append('\n').append(error.stackTraceToString())
+        },
     )
+
+    private fun emit(
+        level: String,
+        raw: String,
+    ) {
+        val clean = redactor.redact(raw)
+        sink(clean)
+        val ts = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+        val line = "[$ts][$level] ${clean.lineSequence().firstOrNull().orEmpty()}"
+        synchronized(lock) {
+            if (ring.size >= MAX_LINES) ring.removeFirst()
+            ring.addLast(line)
+            _entries.value = ring.toList()
+            appendToFile(line)
+        }
+    }
+
+    private fun appendToFile(line: String) {
+        val file = logFile ?: return
+        runCatching {
+            file.parentFile?.mkdirs()
+            if (file.exists() && file.length() > MAX_FILE_BYTES) {
+                file.writeText("")
+            }
+            file.appendText("$line\n")
+        }
+    }
+
+    companion object {
+        private const val MAX_LINES = 250
+        private const val MAX_FILE_BYTES = 200_000L
+    }
 }
