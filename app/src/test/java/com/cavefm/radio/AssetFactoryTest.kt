@@ -16,6 +16,7 @@ class AssetFactoryTest {
 
     private class FakeTts : TtsGateway {
         var calls = 0
+        var fail = false
 
         override suspend fun synthesize(
             apiKey: String,
@@ -26,6 +27,7 @@ class AssetFactoryTest {
             callerVoice: String?,
         ): TtsAudio {
             calls++
+            check(!fail)
             // 0.2 s of tone at 24 kHz.
             val n = 4800
             return TtsAudio(FloatArray(n) { (kotlin.math.sin(it * 0.05) * 0.4).toFloat() }, 24000)
@@ -84,5 +86,20 @@ class AssetFactoryTest {
                 seen = done
             }, isCancelled = { seen >= 2 })
             assertTrue("cancelled too late: $seen", seen < 38)
+        }
+
+    @Test
+    fun failedRegenKeepsGoodWav() =
+        runTest {
+            val tts = FakeTts()
+            val f = factory(tts)
+            val script =
+                com.cavefm.domain.defaults.DefaultStationBible.stingers
+                    .first()
+            val file = requireNotNull(f.regenerate(script))
+            val before = file.readBytes()
+            tts.fail = true
+            org.junit.Assert.assertNull(f.regenerate(script))
+            org.junit.Assert.assertArrayEquals(before, file.readBytes())
         }
 }
