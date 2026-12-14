@@ -1,6 +1,5 @@
 package com.cavefm.ui.navigation
 
-import android.content.Intent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -24,7 +23,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -46,7 +44,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.UUID
 
 private enum class Destination(
     val label: String,
@@ -85,6 +82,7 @@ fun CaveFmNavHost(
         .observePending()
         .collectAsStateWithLifecycle(emptyList())
     val spotifyConnected by container.spotifyAuth.connected.collectAsStateWithLifecycle()
+    val spotifyAuthError by container.spotifyAuth.lastError.collectAsStateWithLifecycle()
     val debugLogs by container.logger.entries.collectAsStateWithLifecycle()
 
     var assetCounts by remember { mutableStateOf(container.assetFactory.counts()) }
@@ -112,19 +110,12 @@ fun CaveFmNavHost(
         spotifyClientId = cleaned
     }
 
-    val connectSpotify: (String?) -> Unit = { inlineClientId ->
+    val connectSpotify: (String?, Boolean) -> Unit = { inlineClientId, preferApp ->
         inlineClientId?.replace(Regex("\\s+"), "")?.takeIf { it.isNotBlank() }?.let(saveSpotifyClientId)
         if (container.spotifyAuth.clientId.isBlank()) {
             nav.navigate(Destination.Settings.name) { launchSingleTop = true }
         } else {
-            val state =
-                UUID
-                    .randomUUID()
-                    .toString()
-                    .replace("-", "")
-                    .take(24)
-            val url = container.spotifyAuth.authUrl(state = state)
-            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
+            ConsoleActions.launchSpotifyAuth(context, container, preferSpotifyApp = preferApp)
         }
     }
 
@@ -172,7 +163,7 @@ fun CaveFmNavHost(
                     spotify = container.spotifyApi,
                     spotifyConnected = spotifyConnected,
                     personas = personas,
-                    onConnectSpotify = { connectSpotify(null) },
+                    onConnectSpotify = { connectSpotify(null, true) },
                     onPlayPlaylist = { pl -> scope.launch { ConsoleActions.playPlaylistOrLaunch(context, container, pl) } },
                     onPlayTracks = { tracks -> scope.launch { ConsoleActions.playTracksOrLaunch(context, container, tracks) } },
                     onDedicateTrack = { tr -> scope.launch { ConsoleActions.dedicateTrack(container, tr) } },
@@ -254,6 +245,7 @@ fun CaveFmNavHost(
                     spotifyClientId = spotifyClientId,
                     spotifyConnected = spotifyConnected,
                     spotifyUserName = spotifyUserName,
+                    spotifyAuthError = spotifyAuthError,
                     onVerifyKeys = {
                         container.refreshKeys()
                         scope.launch { verifyResults = container.verifyGeminiKeys() }
@@ -269,7 +261,7 @@ fun CaveFmNavHost(
                         geminiKeys = container.secureStorage.geminiApiKeys()
                     },
                     onSaveSpotifyClientId = saveSpotifyClientId,
-                    onConnectSpotify = { inlineClientId -> connectSpotify(inlineClientId) },
+                    onConnectSpotify = { inlineClientId, preferApp -> connectSpotify(inlineClientId, preferApp) },
                     onDisconnectSpotify = {
                         container.spotifyAuth.disconnect()
                         spotifyUserName = null

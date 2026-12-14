@@ -46,6 +46,7 @@ class SpotifyAuthManager(
     private val clock: TimeProvider,
     private val tokenUrl: String = "https://accounts.spotify.com/api/token",
     private val authorizeUrl: String = "https://accounts.spotify.com/authorize",
+    private val inAppAuthorizeUrl: String = "https://accounts.spotify.com/inapp-authorize",
 ) {
     private val mutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true }
@@ -53,6 +54,8 @@ class SpotifyAuthManager(
     val connected: StateFlow<Boolean> = _connected.asStateFlow()
     private val _reauthRequired = MutableStateFlow(false)
     val reauthRequired: StateFlow<Boolean> = _reauthRequired.asStateFlow()
+    private val _lastError = MutableStateFlow<String?>(null)
+    val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
     val clientId: String get() = storage.spotifyClientId.replace(Regex("\\s+"), "")
 
@@ -70,6 +73,18 @@ class SpotifyAuthManager(
     fun authUrl(
         state: String,
         redirectUri: String = REDIRECT_URI,
+    ): String = buildAuthorizeUrl(authorizeUrl, state, redirectUri)
+
+    /** Deep-link URL handled directly by the installed Spotify Android app (`com.spotify.music`). */
+    fun inAppAuthUrl(
+        state: String,
+        redirectUri: String = REDIRECT_URI,
+    ): String = buildAuthorizeUrl(inAppAuthorizeUrl, state, redirectUri)
+
+    private fun buildAuthorizeUrl(
+        baseUrl: String,
+        state: String,
+        redirectUri: String,
     ): String {
         val cid = clientId
         require(cid.isNotBlank()) { "Spotify Client ID is required before connecting" }
@@ -79,7 +94,7 @@ class SpotifyAuthManager(
         storage.spotifyPendingState = state
         val challenge = Pkce.challengeFrom(pendingVerifier)
         val encodedScope = enc(SCOPE).replace("+", "%20")
-        return "$authorizeUrl?client_id=${enc(cid)}&response_type=code&redirect_uri=${enc(redirectUri)}" +
+        return "$baseUrl?client_id=${enc(cid)}&response_type=code&redirect_uri=${enc(redirectUri)}" +
             "&scope=$encodedScope&state=${enc(state)}&code_challenge=$challenge&code_challenge_method=S256&show_dialog=true"
     }
 
@@ -149,6 +164,8 @@ class SpotifyAuthManager(
             http.newCall(request).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
+                    val safeReason = extractErrorReason(body)
+                    _lastError.value = "HTTP ${resp.code}: $safeReason"
                     if (clearOnInvalidGrant && resp.code == 400 && "invalid_grant" in body.lowercase()) {
                         disconnect()
                         _reauthRequired.value = true
@@ -164,6 +181,7 @@ class SpotifyAuthManager(
                 }
                 _connected.value = isConnected()
                 _reauthRequired.value = false
+                _lastError.value = null
                 true
             }
         }
@@ -173,7 +191,16 @@ class SpotifyAuthManager(
         storage.spotifyRefreshToken = ""
         storage.spotifyTokenExpiresAtEpochSec = 0
         _connected.value = false
+        _lastError.value = null
     }
+
+    private fun extractErrorReason(body: String): String =
+        runCatching {
+            val obj = json.parseToJsonElement(body).jsonObject
+            val err = obj["error"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val desc = obj["error_description"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            listOf(err, desc).filter { it.isNotBlank() }.joinToString(" — ").ifBlank { "OAuth request rejected" }
+        }.getOrDefault("OAuth request rejected")
 
     private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
 

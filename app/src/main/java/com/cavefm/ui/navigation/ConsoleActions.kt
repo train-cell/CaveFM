@@ -20,6 +20,7 @@ import com.cavefm.telemetry.DiagnosticsExporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
 
 /** Non-UI side-effect helpers invoked from [CaveFmNavHost] to keep navigation lean. */
 internal object ConsoleActions {
@@ -190,9 +191,54 @@ internal object ConsoleActions {
         )
     }
 
-    fun openSpotify(context: Context) {
-        context.packageManager.getLaunchIntentForPackage("com.spotify.music")?.let { context.startActivity(it) }
+    fun openSpotify(context: Context): Boolean {
+        val launch =
+            context.packageManager.getLaunchIntentForPackage(SPOTIFY_PACKAGE)
+                ?: Intent(Intent.ACTION_VIEW, "spotify:".toUri()).setPackage(SPOTIFY_PACKAGE)
+        return runCatching {
+            context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        }.getOrDefault(false)
     }
+
+    /**
+     * Launches Spotify PKCE OAuth. When [preferSpotifyApp] is true, opens the installed
+     * Spotify Android app (`accounts.spotify.com/inapp-authorize`) so the user authorizes
+     * with the exact account already signed into the Spotify app, falling back to browser.
+     */
+    fun launchSpotifyAuth(
+        context: Context,
+        container: AppContainer,
+        preferSpotifyApp: Boolean,
+    ) {
+        val state =
+            UUID
+                .randomUUID()
+                .toString()
+                .replace("-", "")
+                .take(24)
+        if (preferSpotifyApp) {
+            val inAppUrl = container.spotifyAuth.inAppAuthUrl(state = state)
+            val appIntent =
+                Intent(Intent.ACTION_VIEW, inAppUrl.toUri())
+                    .setPackage(SPOTIFY_PACKAGE)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (appIntent.resolveActivity(context.packageManager) != null &&
+                runCatching { context.startActivity(appIntent) }.isSuccess
+            ) {
+                container.logger.i("Launched Spotify in-app OAuth via $SPOTIFY_PACKAGE")
+                return
+            }
+            container.logger.w("Spotify in-app OAuth unavailable; falling back to browser")
+        }
+        val webUrl = container.spotifyAuth.authUrl(state = state)
+        container.logger.i("Launched Spotify OAuth via browser")
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, webUrl.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    private const val SPOTIFY_PACKAGE = "com.spotify.music"
 
     fun requestBatteryExemption(context: Context) {
         runCatching {

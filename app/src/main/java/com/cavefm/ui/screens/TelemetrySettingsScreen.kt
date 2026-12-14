@@ -55,11 +55,12 @@ fun TelemetrySettingsScreen(
     spotifyClientId: String,
     spotifyConnected: Boolean,
     spotifyUserName: String?,
+    spotifyAuthError: String?,
     onVerifyKeys: () -> Unit,
     onAddGeminiKey: (String) -> Unit,
     onRemoveGeminiKey: (String) -> Unit,
     onSaveSpotifyClientId: (String) -> Unit,
-    onConnectSpotify: (String) -> Unit,
+    onConnectSpotify: (String, Boolean) -> Unit,
     onDisconnectSpotify: () -> Unit,
     onRequestBatteryExemption: () -> Unit,
     onOpenAppSettings: () -> Unit,
@@ -170,11 +171,15 @@ fun TelemetrySettingsScreen(
                 Text("Saved Client ID: ${maskCredential(spotifyClientId)}", fontSize = 11.sp, color = MonitoringEmerald)
             }
             Text("Redirect URI: cavefm://spotify-callback", fontSize = 11.sp, color = TextMuted)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(
-                    onClick = { onConnectSpotify(clientIdInput) },
+                    onClick = { onConnectSpotify(clientIdInput, true) },
                     enabled = !spotifyConnected && clientIdInput.isNotBlank(),
-                ) { Text("Connect Spotify") }
+                ) { Text("Connect (App)") }
+                TextButton(
+                    onClick = { onConnectSpotify(clientIdInput, false) },
+                    enabled = !spotifyConnected && clientIdInput.isNotBlank(),
+                ) { Text("Browser") }
                 Button(onClick = onDisconnectSpotify, enabled = spotifyConnected) { Text("Disconnect") }
             }
             Text(
@@ -182,6 +187,9 @@ fun TelemetrySettingsScreen(
                 fontSize = 12.sp,
                 color = if (spotifyConnected) MonitoringEmerald else TextMuted,
             )
+            spotifyAuthError?.let { err ->
+                Text("Auth error: $err", fontSize = 11.sp, color = BroadcastCrimson)
+            }
         }
 
         SettingsTuningSection(

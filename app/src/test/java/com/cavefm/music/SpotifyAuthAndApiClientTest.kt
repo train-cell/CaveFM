@@ -213,7 +213,28 @@ class SpotifyAuthAndApiClientTest {
         val url = emptyAuth.authUrl(state = "s2")
         assertTrue(url.contains("client_id=abcd1234ef56&"))
         assertTrue(url.contains("redirect_uri=cavefm%3A%2F%2Fspotify-callback"))
+        assertTrue(url.contains("show_dialog=true"))
+
+        val inAppUrl = emptyAuth.inAppAuthUrl(state = "s3")
+        assertTrue(inAppUrl.startsWith("https://accounts.spotify.com/inapp-authorize?"))
+        assertTrue(inAppUrl.contains("client_id=abcd1234ef56&"))
+        assertTrue(inAppUrl.contains("code_challenge_method=S256"))
+        assertTrue(emptyAuth.verifyState("s3"))
     }
+
+    @Test
+    fun lastErrorCapturesOAuthFailureReasonAndClearsOnDisconnect() =
+        runTest {
+            storage.spotifyClientId = "cid_err"
+            val mgr = auth(server.url("/token").toString())
+            server.enqueue(
+                MockResponse().setResponseCode(400).setBody("""{"error":"invalid_grant","error_description":"Code expired"}"""),
+            )
+            assertFalse(mgr.exchangeCode("bad_code"))
+            assertEquals("HTTP 400: invalid_grant — Code expired", mgr.lastError.value)
+            mgr.disconnect()
+            assertNull(mgr.lastError.value)
+        }
 
     @Test
     fun playlistsHandleJsonNull2026ItemsFieldPaginationAndLikedTracks() =

@@ -62,6 +62,11 @@ class MainActivity : ComponentActivity() {
     private fun handleSpotifyRedirect(intent: Intent?) {
         val data = intent?.data ?: return
         if (data.scheme != "cavefm" || data.host != "spotify-callback") return
+        val error = data.getQueryParameter("error")
+        if (!error.isNullOrBlank()) {
+            container.logger.w("Spotify OAuth error callback: $error")
+            return
+        }
         val returnedState = data.getQueryParameter("state")
         if (!container.spotifyAuth.verifyState(returnedState)) {
             container.logger.w("Spotify OAuth state mismatch; ignoring callback")
@@ -71,6 +76,9 @@ class MainActivity : ComponentActivity() {
         container.appScope.launch {
             if (container.spotifyAuth.exchangeCode(code)) {
                 container.syncRedactorSecrets()
+                container.logger.i("Spotify OAuth token exchange succeeded")
+            } else {
+                container.logger.w("Spotify OAuth token exchange failed: ${container.spotifyAuth.lastError.value}")
             }
         }
     }
