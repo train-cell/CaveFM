@@ -20,9 +20,10 @@ Samsung Galaxy S22 (Standalone 24/7 Host)
     ├── Jetpack Compose M3 Studio UI + AMOLED Burn-In-Protected Kiosk Mode
     ├── 24/7 ForegroundService (mediaPlayback + PARTIAL_WAKE_LOCK + Becoming-Noisy guard)
     ├── Look-Ahead RadioDirector (Format Clock + 65% Pre-Gen + Offline Fallback Safety)
-    ├── BYOK GeminiRouter (Model Fallback Cascade + Optional Primary/Backup Key Failover)
+    ├── BYOK GeminiRouter (Auto-Discovered Free Gemini/Gemma Cascade + Multi-Key Failover)
+    ├── Gemini Native Audio TTS (Structured speechMetadata, Zero Prompt-Leak, 1 & 2 Speaker)
     ├── Pure-Kotlin Broadcast DSP (RBJ Biquads, Compressor, Soft Clipper, -1.5 dBFS Limiter, SFX)
-    ├── Spotify OAuth2 PKCE + 2026-Compliant Web API Client (Playlists, Queue, Search, Play/Pause)
+    ├── Spotify OAuth2 PKCE (Native In-App SSO + Browser Fallback, 2026 Playlists & Liked Songs)
     ├── Live ContextEngine (Europe/Athens Clock, Open-Meteo Weather, Deduped RSS Headlines)
     ├── TelemetryCollector + 42°C Thermal Hysteresis Probe + Redacted Prometheus/JSON Export
     └── Room SQLite WAL (6 Tables, 30-Day Pruning) + AndroidKeyStore AES-256-GCM Vault
@@ -39,11 +40,11 @@ Samsung Galaxy S22 (Standalone 24/7 Host)
   - **Echo** (*The Night Watcher*, `23:00–07:00`, `Enceladus`, `LATE_NIGHT_INTIMATE`)
   - Fully editable in-app with `+ New DJ`, 1-tap live **Test Voice** audition, and an in-app **Studio Asset Factory** (3 procedural SFX, 15 stingers, 10 non-commercial satirical parody comedy skits, 10 offline fallbacks).
 - **Five Native Screens + AMOLED Kiosk Mode:**
-  1. **On-Air Console + Kiosk Mode** (transport, mirrored cave-pool audio meter, 65% progress tick, DJ selector, instant deck, 240-char shoutouts, ±6 dp 60s AMOLED pixel-drift).
-  2. **Playlists** (visual Spotify playlist picker, 1-tap play, per-shift auto-switch assignment, track dedication search).
-  3. **Studio** (broadcaster CRUD, live voice audition, Asset Factory progress & preview).
-  4. **Transcripts** (filterable Room-backed broadcast log with split latencies and cached WAV replay).
-  5. **System & Telemetry** (S22 battery/thermal monitor with 42.0 °C hysteresis warning, Zero-Dead-Air SLA %, latency percentiles, encrypted Keystore credentials, live key verifier, zero-secret JSON export/import, redacted Prometheus diagnostics share).
+  1. **On-Air Console + Kiosk Mode** (transport, mirrored cave-pool Live Signal reactive to both DJ mic & Spotify music, 65% progress tick, DJ selector, instant deck, 240-char shoutouts, single-line pulsing studio beacon, 180 dp cover art, ±6 dp 60s AMOLED pixel-drift).
+  2. **Playlists** (Spotify playlists + **♥ Liked Songs** with HTTPS cover art via Coil 3 OkHttp, 1-tap play, per-shift auto-switch assignment, track dedication search).
+  3. **Studio** (broadcaster CRUD with editable **DJ System Prompt** & **Voice Director's Note**, 1-tap live **Test Voice** audition, Asset Factory progress & preview).
+  4. **Logs** (filterable Room-backed broadcast transcripts with split latencies & cached WAV replay + live redacted **Debug Logs** ring buffer & share).
+  5. **System & Telemetry** (S22 battery/thermal monitor with 42.0 °C hysteresis warning, Zero-Dead-Air SLA %, latency percentiles, encrypted Keystore credentials, live key verifier & free model discovery, global **Live AI System Prompt**, editable Format Clock/cascades, zero-secret JSON export/import, redacted Prometheus diagnostics share).
 
 ---
 
@@ -56,7 +57,7 @@ Samsung Galaxy S22 (Standalone 24/7 Host)
 2. **Spotify Developer Dashboard (Personal Premium):**
    - Create an app in the Spotify Developer Dashboard with Web API enabled.
    - Add Redirect URI: `cavefm://spotify-callback`.
-   - Paste only the **Client ID** into **System -> Encrypted Credentials** and tap **Connect Spotify** (uses OAuth2 PKCE `S256` — no Client Secret is ever stored).
+   - Paste only the **Client ID** into **System -> Encrypted Credentials** and tap **Connect (App)** *(uses the account already logged into the Spotify Android app via OAuth2 PKCE `S256`, with a **Browser** fallback — no Client Secret is ever stored)*.
 
 ---
 
@@ -84,8 +85,9 @@ Requires JDK 17+ and Android SDK Command-Line Tools (`compileSdk = 35`, `minSdk 
 ./gradlew :app:lintDebug --console=plain
 ./gradlew :app:assembleDebug --console=plain
 
-# 2. Optional USB pre-flight audit & APK install on connected Galaxy S22
+# 2. Optional USB pre-flight audit, 24/7 appliance hardening & APK install on connected Galaxy S22
 ./deploy/s22_preflight_check.sh
+./deploy/configure_s22_24x7.sh
 ./deploy/install_s22.sh
 ./deploy/s22_logcat.sh
 ```

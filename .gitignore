@@ -11,3 +11,4 @@ local.properties
 *.jks
 *.keystore
 app/build
+HANDOFF.md
