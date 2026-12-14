@@ -7,31 +7,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 
 // Subterranean Cavern × Underground Studio AMOLED palette.
-val AbyssVoid = Color(0xFF06090E)
+val AbyssVoid = Color(0xFF0B0F14)
 val CavernNavyDeep = Color(0xFF0B1320)
 val CavernBlueMid = Color(0xFF122036)
-val BasaltSurface = Color(0xFF111722)
+val BasaltSurface = Color(0xFF101822)
 val MineralGraphite = Color(0xFF182130)
 val WetSlateSurface = Color(0xFF202C40)
-val StoneBorderDark = Color(0xFF1E293B)
+val StoneBorderDark = Color(0xFF2A3848)
 val StoneSpecularRim = Color(0x524C6488)
 val CavernCobalt = Color(0xFF2563EB)
-val GlacialCyan = Color(0xFF38BDF8)
+val GlacialCyan = Color(0xFF76DCFF)
 val BioluminescentTeal = Color(0xFF14B8A6)
-val BroadcastCrimson = Color(0xFFF43F5E)
-val LimestonePrimary = Color(0xFFEEF4FA)
-val SlateSecondary = Color(0xFF94A3B8)
+val BroadcastCrimson = Color(0xFFFF91A4)
+val LimestonePrimary = Color(0xFFEDF4FA)
+val TextMuted = Color(0xFFA9BACB)
 val MineralMuted = Color(0xFF5B6B82)
 
-// Semantic aliases preserved across screens & components.
-val ObsidianBg = AbyssVoid
-val SurfaceCard = BasaltSurface
-val CardBorder = StoneBorderDark
-val OnAirCrimson = BroadcastCrimson
-val ArmedAmber = Color(0xFFF59E0B)
-val MonitoringEmerald = BioluminescentTeal
-val TextPrimary = LimestonePrimary
-val TextMuted = SlateSecondary
+val ArmedAmber = Color(0xFFFFCB88)
+val MonitoringEmerald = Color(0xFFD8F999)
 
 /** Subtle radial backlight tint per active broadcaster shift. */
 fun shiftAtmosphereTint(personaName: String?): Color =
@@ -44,11 +37,13 @@ fun shiftAtmosphereTint(personaName: String?): Color =
 
 private val CaveFmDark =
     darkColorScheme(
-        primary = CavernCobalt,
-        onPrimary = Color.White,
+        primary = GlacialCyan,
+        onPrimary = Color(0xFF08222D),
         primaryContainer = Color(0xFF1E3A8A),
         onPrimaryContainer = Color(0xFFDBEAFE),
         secondary = GlacialCyan,
+        secondaryContainer = Color(0xFF163F51),
+        onSecondaryContainer = GlacialCyan,
         onSecondary = Color(0xFF06202E),
         tertiary = BioluminescentTeal,
         onTertiary = Color(0xFF002824),
@@ -57,19 +52,36 @@ private val CaveFmDark =
         surface = BasaltSurface,
         onSurface = LimestonePrimary,
         surfaceVariant = MineralGraphite,
-        onSurfaceVariant = SlateSecondary,
+        onSurfaceVariant = TextMuted,
         outline = StoneBorderDark,
         error = BroadcastCrimson,
-        onError = Color.White,
+        onError = AbyssVoid,
     )
 
 /** Monospace stack for frequencies, timestamps, latencies and meters. */
 val CaveFmMono: FontFamily = FontFamily.Monospace
 
+private val base = androidx.compose.material3.Typography()
+val CaveFmTypography =
+    androidx.compose.material3.Typography(
+        headlineLarge = base.headlineLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+        labelMedium = base.labelMedium.copy(fontFamily = CaveFmMono, fontFeatureSettings = "tnum"),
+        labelSmall = base.labelSmall.copy(fontFamily = CaveFmMono, fontFeatureSettings = "tnum"),
+        bodySmall = base.bodySmall.copy(fontFeatureSettings = "tnum"),
+        bodyLarge = base.bodyLarge.copy(fontFeatureSettings = "tnum"),
+        displaySmall = base.displaySmall.copy(fontFamily = CaveFmMono, fontFeatureSettings = "tnum"),
+    )
+
 @Composable
 fun CaveFmTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = CaveFmDark,
-        content = content,
+        typography = CaveFmTypography,
+        content = {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.material3.LocalContentColor provides LimestonePrimary,
+                content = content,
+            )
+        },
     )
 }
