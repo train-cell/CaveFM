@@ -54,8 +54,32 @@ class GeminiTtsClientTest {
             assertTrue(body.contains("prebuiltVoiceConfig"))
             assertTrue(body.contains("Charon"))
             assertTrue(body.contains("AUDIO"))
+            assertTrue("Spoken text must be pure verbatim script", body.contains("\"text\":\"script\""))
+            assertFalse("Director note must never leak into spoken text", body.contains("Direction:"))
+            assertFalse("Pronunciation prompt must never leak into spoken text", body.contains("translation"))
             assertEquals(4, audio.samples.size)
             assertEquals(24000, audio.sampleRate)
+        }
+
+    @Test
+    fun gemini38UsesStructuredSpeechMetadataAndAngleBracketTagsWith400Fallback() =
+        runTest {
+            enqueue(l16Response(shortArrayOf(0, 1000)))
+            client.synthesize("k", "gemini-3.8-flash-tts", "Dry Athenian sarcasm", "[sighs] Καλησπέρα Αθήνα.", "Charon")
+            val body = server.takeRequest().body.readUtf8()
+            assertTrue(body.contains("\"text\":\"<sigh> Καλησπέρα Αθήνα.\""))
+            assertTrue(body.contains("\"speechMetadata\":{\"style\":\"Dry Athenian sarcasm\"}"))
+            assertFalse(body.contains("Direction:"))
+
+            // If 400 rejects speechMetadata, automatically retries with pure text only.
+            server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":"Unknown field speechMetadata"}"""))
+            enqueue(l16Response(shortArrayOf(0, 1000)))
+            val retryAudio = client.synthesize("k", "gemini-3.8-flash-tts", "Warm", "Γεια σου.", "Charon")
+            assertEquals(2, retryAudio.samples.size)
+            server.takeRequest()
+            val retryBody = server.takeRequest().body.readUtf8()
+            assertTrue(retryBody.contains("\"text\":\"Γεια σου.\""))
+            assertFalse(retryBody.contains("speechMetadata"))
         }
 
     @Test

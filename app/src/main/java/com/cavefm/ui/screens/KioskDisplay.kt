@@ -205,7 +205,12 @@ fun KioskDisplay(
                     }
                 }
             }
-            MeterBars(level = level, isOnAir = state.phase == DirectorPhase.ON_AIR, modifier = Modifier.fillMaxWidth(0.88f))
+            MeterBars(
+                level = level,
+                isOnAir = state.phase == DirectorPhase.ON_AIR,
+                isMusicPlaying = state.currentTrack?.isPlaying == true,
+                modifier = Modifier.fillMaxWidth(0.88f),
+            )
             state.lastQuote?.takeIf { it.isNotBlank() }?.let {
                 Text(
                     "\"$it\"",

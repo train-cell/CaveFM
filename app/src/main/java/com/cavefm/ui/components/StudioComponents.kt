@@ -1,9 +1,6 @@
 package com.cavefm.ui.components
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,7 +10,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,17 +27,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,7 +49,6 @@ import com.cavefm.ui.theme.StoneSpecularRim
 import com.cavefm.ui.theme.TextMuted
 import com.cavefm.ui.viewmodel.StationUiState
 import java.util.Locale
-import kotlin.math.sin
 
 @Composable
 fun ScreenHeading(
@@ -154,59 +143,6 @@ fun StatePill(
         ) {
             Box(Modifier.size(7.dp).clip(CircleShape).background(tint))
             Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-        }
-    }
-}
-
-/** Mirrored cave-pool Canvas spectrum visualizer driven by real-time RMS. */
-@Composable
-fun MeterBars(
-    level: Float,
-    modifier: Modifier = Modifier,
-    isOnAir: Boolean = false,
-    label: String = "Audio level",
-) {
-    val clamped = level.coerceIn(0f, 1f)
-    val accent by animateColorAsState(
-        targetValue = if (isOnAir) BroadcastCrimson else GlacialCyan,
-        animationSpec = tween(300),
-        label = "meterAccent",
-    )
-    Canvas(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .height(64.dp)
-                .semantics { contentDescription = "$label ${(clamped * 100).toInt()} percent" },
-    ) {
-        val bars = 32
-        val gap = 4f
-        val barWidth = ((size.width - gap * (bars - 1)) / bars).coerceAtLeast(2f)
-        val waterline = size.height * 0.68f
-        val maxUpper = waterline - 4f
-        val maxReflect = size.height - waterline - 4f
-        for (i in 0 until bars) {
-            val centerNorm = 1f - kotlin.math.abs((i - (bars - 1) / 2f) / (bars / 2f))
-            val shape = 0.35f + 0.65f * centerNorm
-            val ripple = 0.75f + 0.25f * sin(i * 0.85f + clamped * 12f)
-            val energy = (clamped * shape * ripple).coerceIn(0.06f, 1f)
-            val x = i * (barWidth + gap)
-            val h = maxUpper * energy
-            val barColor = if (energy > 0.85f) BroadcastCrimson else accent
-            drawRoundRect(
-                color = barColor.copy(alpha = if (clamped > 0.02f) 0.92f else 0.28f),
-                topLeft = Offset(x, waterline - h),
-                size = Size(barWidth, h),
-                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
-            )
-            // Cave-pool waterline reflection beneath primary bars.
-            val rh = maxReflect * energy * 0.75f
-            drawRoundRect(
-                brush = Brush.verticalGradient(listOf(barColor.copy(alpha = 0.24f), Color.Transparent), waterline, waterline + rh),
-                topLeft = Offset(x, waterline + 2f),
-                size = Size(barWidth, rh),
-                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
-            )
         }
     }
 }

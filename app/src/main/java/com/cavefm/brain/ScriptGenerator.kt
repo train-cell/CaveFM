@@ -59,7 +59,7 @@ class ScriptGenerator(
                 val raw = llm.generate(selection.key.apiKey, selection.model, system, user)
                 val llmMs = clock.epochMillis() - started
                 router.recordSuccess(selection.key.keyId, selection.model)
-                var text = sanitize(raw)
+                var text = sanitize(raw, request.twoSpeaker)
                 text = trimOverLength(text, maxWordsFor(request))
                 if (text.isBlank()) {
                     repairs++
@@ -118,10 +118,17 @@ class ScriptGenerator(
     private fun maxWordsFor(request: ScriptRequest): Int =
         if (request.twoSpeaker) request.settings.formatClock.maxMultiSpeakerWords else request.settings.formatClock.maxScriptWords
 
-    /** Strip markdown fences (including optional language label), surrounding quotes and hallucinated tags. */
-    fun sanitize(raw: String): String {
+    /** Strip markdown fences, LLM meta preambles, surrounding quotes and hallucinated tags. */
+    fun sanitize(
+        raw: String,
+        twoSpeaker: Boolean = false,
+    ): String {
         var text = raw.trim()
         text = text.replace(Regex("^```[a-zA-Z0-9_-]*\\s*\\n?"), "").replace(Regex("\\n?```$"), "").trim()
+        text = text.replace(Regex("^(?:Here(?:'s| is)[^\\n:]{0,60}:\\s*\\n+)", RegexOption.IGNORE_CASE), "").trim()
+        if (!twoSpeaker) {
+            text = text.replace(Regex("^(?:Direction|Style|Prompt|Script|Output|Host|DJ)\\s*:\\s*", RegexOption.IGNORE_CASE), "").trim()
+        }
         text = text.removeSurrounding("\"").removeSurrounding("'").trim()
         text =
             tagPattern.replace(text) { match ->

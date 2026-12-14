@@ -75,61 +75,140 @@ class GeminiTtsClient(
         callerVoice: String?,
     ): TtsAudio =
         withContext(Dispatchers.IO) {
-            val cue =
-                if (directorNote.isBlank()) {
-                    "Deliver with natural, authentic native Greek and English pronunciation."
-                } else {
-                    "Deliver with natural, authentic native Greek and English pronunciation (no robotic translation accent). Direction: $directorNote"
-                }
-            val prompt = "$cue\n\n$script"
-            val payload =
-                buildJsonObject {
-                    putJsonArray("contents") {
-                        addJsonObject {
-                            putJsonArray("parts") { addJsonObject { put("text", prompt) } }
-                        }
-                    }
-                    putJsonObject("generationConfig") {
-                        putJsonArray("responseModalities") { add("AUDIO") }
-                        putJsonObject("speechConfig") {
-                            if (callerVoice == null) {
-                                putJsonObject("voiceConfig") {
-                                    putJsonObject("prebuiltVoiceConfig") { put("voiceName", voiceName) }
+            val isGemini38 = model.lowercase().startsWith("gemini-3.8")
+            val cleanScript = if (isGemini38) toGemini38Tags(script.trim()) else script.trim()
+            val primaryPayload = buildPayload(cleanScript, directorNote, voiceName, callerVoice, useSpeechMetadata = isGemini38)
+            val resp1 = executePost(apiKey, model, primaryPayload)
+            if (resp1.first == 400 && isGemini38 && "speech" in resp1.second.lowercase()) {
+                val fallbackPayload = buildPayload(cleanScript, "", voiceName, callerVoice, useSpeechMetadata = false)
+                val resp2 = executePost(apiKey, model, fallbackPayload)
+                if (resp2.first !in 200..299) throw GeminiHttpError(resp2.first, resp2.second)
+                return@withContext decodeAudio(resp2.second)
+            }
+            if (resp1.first !in 200..299) throw GeminiHttpError(resp1.first, resp1.second)
+            decodeAudio(resp1.second)
+        }
+
+    private fun executePost(
+        apiKey: String,
+        model: String,
+        payload: String,
+    ): Pair<Int, String> {
+        val request =
+            Request
+                .Builder()
+                .url("$baseUrl/models/$model:generateContent")
+                .header("x-goog-api-key", apiKey)
+                .post(payload.toRequestBody("application/json".toMediaType()))
+                .build()
+        return http.newCall(request).execute().use { resp -> resp.code to resp.body?.string().orEmpty() }
+    }
+
+    /**
+     * Never prepends director notes or instructions into `parts[].text` so TTS
+     * models can never read the prompt aloud. For Gemini 3.8 TTS, delivery style
+     * travels strictly in structured `speechMetadata`.
+     */
+    private fun buildPayload(
+        spokenScript: String,
+        directorNote: String,
+        voiceName: String,
+        callerVoice: String?,
+        useSpeechMetadata: Boolean,
+    ): String =
+        buildJsonObject {
+            putJsonArray("contents") {
+                addJsonObject {
+                    putJsonArray("parts") {
+                        if (useSpeechMetadata && callerVoice != null) {
+                            val turns = parseSpeakerTurns(spokenScript)
+                            if (turns.isNotEmpty()) {
+                                turns.forEach { (speaker, line) ->
+                                    addJsonObject {
+                                        put("text", line)
+                                        putJsonObject("speechMetadata") {
+                                            put("speaker", speaker)
+                                            val style =
+                                                if (speaker == "CALLER") {
+                                                    "Spontaneous phone caller on late-night radio"
+                                                } else {
+                                                    directorNote.trim()
+                                                }
+                                            if (style.isNotBlank()) put("style", style)
+                                        }
+                                    }
                                 }
                             } else {
-                                putJsonObject("multiSpeakerVoiceConfig") {
-                                    putJsonArray("speakerVoiceConfigs") {
-                                        addJsonObject {
-                                            put("speaker", "DJ")
-                                            putJsonObject("voiceConfig") {
-                                                putJsonObject("prebuiltVoiceConfig") { put("voiceName", voiceName) }
-                                            }
-                                        }
-                                        addJsonObject {
-                                            put("speaker", "CALLER")
-                                            putJsonObject("voiceConfig") {
-                                                putJsonObject("prebuiltVoiceConfig") { put("voiceName", callerVoice) }
-                                            }
-                                        }
+                                addTextPart(spokenScript, directorNote, useSpeechMetadata)
+                            }
+                        } else {
+                            addTextPart(spokenScript, directorNote, useSpeechMetadata)
+                        }
+                    }
+                }
+            }
+            putJsonObject("generationConfig") {
+                putJsonArray("responseModalities") { add("AUDIO") }
+                putJsonObject("speechConfig") {
+                    if (callerVoice == null) {
+                        putJsonObject("voiceConfig") {
+                            putJsonObject("prebuiltVoiceConfig") { put("voiceName", voiceName) }
+                        }
+                    } else {
+                        putJsonObject("multiSpeakerVoiceConfig") {
+                            putJsonArray("speakerVoiceConfigs") {
+                                addJsonObject {
+                                    put("speaker", "DJ")
+                                    putJsonObject("voiceConfig") {
+                                        putJsonObject("prebuiltVoiceConfig") { put("voiceName", voiceName) }
+                                    }
+                                }
+                                addJsonObject {
+                                    put("speaker", "CALLER")
+                                    putJsonObject("voiceConfig") {
+                                        putJsonObject("prebuiltVoiceConfig") { put("voiceName", callerVoice) }
                                     }
                                 }
                             }
                         }
                     }
                 }
-            val request =
-                Request
-                    .Builder()
-                    .url("$baseUrl/models/$model:generateContent")
-                    .header("x-goog-api-key", apiKey)
-                    .post(payload.toString().toRequestBody("application/json".toMediaType()))
-                    .build()
-            http.newCall(request).execute().use { resp ->
-                val body = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) throw GeminiHttpError(resp.code, body)
-                decodeAudio(body)
+            }
+        }.toString()
+
+    private fun kotlinx.serialization.json.JsonArrayBuilder.addTextPart(
+        text: String,
+        directorNote: String,
+        useSpeechMetadata: Boolean,
+    ) {
+        addJsonObject {
+            put("text", text)
+            val style = directorNote.trim()
+            if (useSpeechMetadata && style.isNotBlank()) {
+                putJsonObject("speechMetadata") { put("style", style) }
             }
         }
+    }
+
+    private fun parseSpeakerTurns(script: String): List<Pair<String, String>> =
+        script
+            .lines()
+            .mapNotNull { raw ->
+                val line = raw.trim()
+                when {
+                    line.startsWith("DJ:", ignoreCase = true) -> "DJ" to line.substringAfter(':').trim()
+                    line.startsWith("CALLER:", ignoreCase = true) -> "CALLER" to line.substringAfter(':').trim()
+                    else -> null
+                }
+            }.filter { it.second.isNotBlank() }
+
+    private fun toGemini38Tags(text: String): String =
+        text
+            .replace("[sighs]", "<sigh>", ignoreCase = true)
+            .replace("[chuckles]", "<chuckle>", ignoreCase = true)
+            .replace("[laughs]", "<laugh>", ignoreCase = true)
+            .replace("[whispers]", "<whisper>", ignoreCase = true)
+            .replace("[short pause]", "<short pause>", ignoreCase = true)
 
     private fun decodeAudio(body: String): TtsAudio {
         val root = json.parseToJsonElement(body).jsonObject

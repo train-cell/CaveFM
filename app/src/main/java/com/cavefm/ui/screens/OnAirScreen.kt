@@ -106,13 +106,19 @@ fun OnAirScreen(
         TransportHeader(vm, state, btSpeakerName)
         NowPlayingCard(state, pregenTriggerRatio, onOpenSpotify)
         StudioCard {
+            val musicPlaying = state.currentTrack?.isPlaying == true
+            val djSpeaking = state.phase == DirectorPhase.ON_AIR || level > 0.015f
+            val armed = state.armed
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("LIVE SIGNAL", style = MaterialTheme.typography.labelLarge, color = TextMuted)
-                state.armed?.let {
-                    StatePill("ARMED: ${it.segmentType.name.replace('_', ' ')}", active = true, activeColor = ArmedAmber)
+                when {
+                    djSpeaking -> StatePill("MIC ON AIR", active = true, activeColor = BroadcastCrimson)
+                    armed != null ->
+                        StatePill("ARMED: ${armed.segmentType.name.replace('_', ' ')}", active = true, activeColor = ArmedAmber)
+                    musicPlaying -> StatePill("MUSIC LIVE", active = true, activeColor = MonitoringEmerald)
                 }
             }
-            MeterBars(level = level, isOnAir = state.phase == DirectorPhase.ON_AIR)
+            MeterBars(level = level, isOnAir = state.phase == DirectorPhase.ON_AIR, isMusicPlaying = musicPlaying)
             state.lastQuote?.takeIf { it.isNotBlank() }?.let { quote ->
                 Text("\"$quote\"", fontSize = 13.sp, color = TextMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
