@@ -144,7 +144,7 @@ private fun TransportHeader(
         Column(Modifier.weight(1f)) {
             Text("CAVE FM 108.8", fontWeight = FontWeight.Black, fontSize = 22.sp, letterSpacing = 1.sp)
             Text(
-                state.phase.name.replace('_', ' '),
+                phaseLabel(state.phase),
                 fontFamily = FontFamily.Monospace,
                 color = phaseColor(state.phase).copy(alpha = beaconAlpha),
                 fontWeight = FontWeight.Bold,
