@@ -17,6 +17,7 @@ import com.cavefm.domain.model.SpotifyPlaylist
 import com.cavefm.domain.model.StationSettings
 import com.cavefm.domain.model.TrackInfo
 import com.cavefm.telemetry.DiagnosticsExporter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -80,8 +81,9 @@ internal object ConsoleActions {
         persona: DjPersona,
         scriptText: String,
     ): Pair<com.cavefm.brain.RouterSelection, com.cavefm.brain.TtsAudio> {
+        val triedPairs = mutableSetOf<Pair<String, String>>()
         while (true) {
-            val sel = container.router.selectTts()
+            val sel = container.router.selectTts(excludePairs = triedPairs)
             try {
                 val audio =
                     container.ttsClient.synthesize(
@@ -93,10 +95,14 @@ internal object ConsoleActions {
                     )
                 container.router.recordSuccess(sel.key.keyId, sel.model)
                 return sel to audio
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: com.cavefm.brain.GeminiHttpError) {
+                triedPairs += sel.key.keyId to sel.model
                 container.router.recordError(sel.key.keyId, sel.model, e.code, e.body)
                 container.logger.w("Audition TTS HTTP ${e.code} on ${sel.model}; failing over")
             } catch (e: Exception) {
+                triedPairs += sel.key.keyId to sel.model
                 container.router.recordIoError(sel.key.keyId, sel.model)
                 container.logger.w("Audition TTS error on ${sel.model}: ${e.message}; failing over")
             }

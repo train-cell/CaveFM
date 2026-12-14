@@ -138,4 +138,47 @@ class ScriptGeneratorTest {
             assertEquals(5, calls)
             assertEquals("gemini-4-hydrogen", out.llmModel)
         }
+
+    @Test
+    fun timeoutImmediatelySkipsToNextModelWithoutPingPongAndRethrowsCancellation() =
+        runTest {
+            val clock = FakeClock()
+            val router =
+                GeminiRouter(
+                    keys = listOf(KeySlot("k0", "AIzaKey00000000000000000000"), KeySlot("k1", "AIzaKey11111111111111111111")),
+                    llmModels = listOf("slow-a", "slow-b", "fast-c"),
+                    ttsModels = listOf("t1"),
+                    clock = clock,
+                )
+            val seen = mutableListOf<String>()
+            val llm =
+                object : LlmGateway {
+                    override suspend fun generate(
+                        apiKey: String,
+                        model: String,
+                        systemInstruction: String,
+                        userPrompt: String,
+                    ): String {
+                        seen += model
+                        clock.advanceBy(40_000L) // exceeds 30s SERVER_COOLDOWN_MS to prove no ping-pong!
+                        if (model != "fast-c") throw java.net.SocketTimeoutException("timeout")
+                        return "Γρήγορη απάντηση από το υπόγειο της Αθήνας."
+                    }
+                }
+            val out = ScriptGenerator(llm, router, PromptBuilder(), clock).generate(request())
+            assertEquals("fast-c", out.llmModel)
+            assertEquals(listOf("slow-a", "slow-b", "fast-c"), seen)
+
+            val cancellingLlm =
+                object : LlmGateway {
+                    override suspend fun generate(
+                        apiKey: String,
+                        model: String,
+                        systemInstruction: String,
+                        userPrompt: String,
+                    ): String = throw kotlinx.coroutines.CancellationException("cancelled")
+                }
+            val ex = runCatching { ScriptGenerator(cancellingLlm, router, PromptBuilder(), clock).generate(request()) }.exceptionOrNull()
+            assertTrue(ex is kotlinx.coroutines.CancellationException)
+        }
 }

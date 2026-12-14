@@ -45,6 +45,7 @@ import kotlinx.coroutines.launch
 fun PlaylistsScreen(
     spotify: SpotifyApiClient,
     spotifyConnected: Boolean,
+    authGeneration: Long = 0L,
     personas: List<DjPersona>,
     onConnectSpotify: () -> Unit,
     onPlayPlaylist: (SpotifyPlaylist) -> Unit,
@@ -76,7 +77,7 @@ fun PlaylistsScreen(
             }
     }
 
-    LaunchedEffect(spotifyConnected) {
+    LaunchedEffect(spotifyConnected, authGeneration) {
         if (spotifyConnected) reloadAll()
     }
 

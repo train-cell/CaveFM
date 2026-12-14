@@ -55,6 +55,7 @@ data class StationSettings(
     val language: LanguageMode = LanguageMode.BILINGUAL,
     val timezone: String = "Europe/Athens",
     val edginess: Int = 8,
+    val customSystemPrompt: String = "",
     val city: String = "Athens",
     val lat: Double = 37.9838,
     val lon: Double = 23.7275,
@@ -66,14 +67,14 @@ data class StationSettings(
     val formatClock: FormatClockConfig = FormatClockConfig(),
     val llmModels: List<String> =
         listOf(
-            "gemini-3.8-flash",
-            "gemini-3.6-flash",
-            "gemini-4-hydrogen",
+            "gemini-2.5-flash",
+            "gemini-2.5-flash-lite",
             "gemini-3.5-flash-lite",
             "gemini-3.1-flash-lite",
             "gemma-4-31b-it",
-            "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
+            "gemini-3.8-flash",
+            "gemini-3.6-flash",
+            "gemini-4-hydrogen",
         ),
     val ttsModels: List<String> =
         listOf(

@@ -3,6 +3,7 @@ package com.cavefm.brain
 import com.cavefm.core.TimeProvider
 import com.cavefm.domain.model.DjPersona
 import com.cavefm.domain.model.StationSettings
+import kotlinx.coroutines.CancellationException
 
 /** Typed exception thrown when LLM returns unusable/empty scripts after retries. */
 class ScriptGenerationException(
@@ -47,9 +48,11 @@ class ScriptGenerator(
         var repairs = 0
         var providerAttempts = 0
         var lastError: Throwable? = null
+        val triedPairs = mutableSetOf<Pair<String, String>>()
+        val timedOutModels = mutableSetOf<String>()
 
         while (providerAttempts < MAX_PROVIDER_ATTEMPTS) {
-            val selection = router.selectLlm()
+            val selection = router.selectLlm(excludeModels = timedOutModels, excludePairs = triedPairs)
             providerAttempts++
             val started = clock.epochMillis()
             try {
@@ -87,13 +90,18 @@ class ScriptGenerator(
                     repairs = repairs,
                     effectiveTwoSpeaker = request.twoSpeaker && hasCallerLines(text),
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: GeminiHttpError) {
                 val elapsed = clock.epochMillis() - started
+                triedPairs += selection.key.keyId to selection.model
                 router.recordError(selection.key.keyId, selection.model, e.code, e.body)
                 logger?.w("LLM HTTP ${e.code} on ${selection.key.keyId}/${selection.model} (${elapsed}ms) -> rotating")
                 lastError = e
             } catch (e: Exception) {
                 val elapsed = clock.epochMillis() - started
+                triedPairs += selection.key.keyId to selection.model
+                timedOutModels += selection.model
                 router.recordIoError(selection.key.keyId, selection.model)
                 logger?.w("LLM error on ${selection.key.keyId}/${selection.model} (${elapsed}ms): ${e.message} -> rotating")
                 lastError = e

@@ -4,13 +4,21 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.crossfade
 import com.cavefm.di.AppContainer
 
 /**
- * Application entry point: creates the ON AIR notification channel and
- * builds the manual DI graph shared by the service and all screens.
+ * Application entry point: creates the ON AIR notification channel, wires
+ * Coil 3's OkHttp network fetcher for Spotify cover art, and builds the
+ * manual DI graph shared by the service and all screens.
  */
-class CaveFmApp : Application() {
+class CaveFmApp :
+    Application(),
+    SingletonImageLoader.Factory {
     lateinit var container: AppContainer
         private set
 
@@ -19,6 +27,13 @@ class CaveFmApp : Application() {
         container = AppContainer(this)
         createNotificationChannels()
     }
+
+    override fun newImageLoader(context: PlatformContext): ImageLoader =
+        ImageLoader
+            .Builder(context)
+            .components { add(OkHttpNetworkFetcherFactory(callFactory = { container.http })) }
+            .crossfade(true)
+            .build()
 
     private fun createNotificationChannels() {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

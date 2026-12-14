@@ -78,6 +78,15 @@ fun SettingsTuningSection(
             steps = 8,
         )
         OutlinedTextField(
+            value = settings.customSystemPrompt,
+            onValueChange = { v -> onUpdateSettings { it.copy(customSystemPrompt = v) } },
+            label = { Text("Live AI System Prompt (all DJs)") },
+            placeholder = { Text("Extra personality rules, caustic topics, inside jokes for live breaks…") },
+            minLines = 3,
+            maxLines = 6,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
             value = settings.city,
             onValueChange = { v -> onUpdateSettings { it.copy(city = v) } },
             label = { Text("City") },

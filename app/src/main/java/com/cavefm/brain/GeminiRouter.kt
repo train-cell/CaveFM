@@ -59,17 +59,28 @@ class GeminiRouter(
 
     val alerts: MutableList<StationAlertEvent> = CopyOnWriteArrayList()
 
-    fun selectLlm(): RouterSelection = select(llmModels)
+    fun selectLlm(
+        excludeModels: Set<String> = emptySet(),
+        excludePairs: Set<Pair<String, String>> = emptySet(),
+    ): RouterSelection = select(llmModels, excludeModels, excludePairs)
 
-    fun selectTts(): RouterSelection = select(ttsModels)
+    fun selectTts(
+        excludeModels: Set<String> = emptySet(),
+        excludePairs: Set<Pair<String, String>> = emptySet(),
+    ): RouterSelection = select(ttsModels, excludeModels, excludePairs)
 
-    private fun select(models: List<String>): RouterSelection =
+    private fun select(
+        models: List<String>,
+        excludeModels: Set<String>,
+        excludePairs: Set<Pair<String, String>>,
+    ): RouterSelection =
         synchronized(lock) {
             val now = clock.epochMillis()
             var attempts = 0
             for (model in models) {
+                if (model in excludeModels) continue
                 if ((modelDisabledUntil[model] ?: 0L) > now) continue
-                val available = keys.filter { isKeyUsable(it, model, now) }
+                val available = keys.filter { isKeyUsable(it, model, now) && (it.keyId to model) !in excludePairs }
                 if (available.isEmpty()) continue
                 attempts += available.size
                 val cursor = rrCursor.getOrDefault(model, 0)

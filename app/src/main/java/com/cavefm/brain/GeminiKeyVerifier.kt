@@ -110,6 +110,17 @@ class GeminiKeyVerifier(
                 "carbon",
                 "argon",
                 "neon",
+                "live",
+                "omni",
+            )
+
+        private val FAST_LLM_FIRST =
+            listOf(
+                "gemini-2.5-flash",
+                "gemini-2.5-flash-lite",
+                "gemini-3.5-flash-lite",
+                "gemini-3.1-flash-lite",
+                "gemma-4-31b-it",
             )
 
         /** Picks every available free-tier-friendly Flash / Hydrogen / Gemma text model in priority order. */
@@ -124,9 +135,10 @@ class GeminiKeyVerifier(
                     val isFree = "flash" in low || "hydrogen" in low || low.startsWith("gemma-")
                     isFamily && isFree && EXCLUDE_LLM.none { it in low }
                 }
-            val ordered = preferredOrder.filter { it in available }
-            val extra = candidates.filterNot { it in ordered }.sortedDescending()
-            return (ordered + extra).distinct()
+            val fast = FAST_LLM_FIRST.filter { it in candidates }
+            val ordered = preferredOrder.filter { it in candidates }
+            val extra = candidates.filterNot { it in ordered || it in fast }.sortedDescending()
+            return (fast + ordered + extra).distinct()
         }
 
         /** Picks every available Gemini TTS model in priority order. */

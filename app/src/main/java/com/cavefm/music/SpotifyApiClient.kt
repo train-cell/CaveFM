@@ -48,7 +48,9 @@ class SpotifyApiClient(
         get("/me")?.let { me ->
             val name = me["display_name"]?.jsonPrimitive?.contentOrNull ?: me["id"]?.jsonPrimitive?.contentOrNull
             val product = me["product"]?.jsonPrimitive?.contentOrNull
-            if (name != null && product != null) "$name • $product" else name
+            val label = if (name != null && product != null) "$name • $product" else name
+            logger?.i("Spotify profile: ${label ?: "unknown"}")
+            label
         }
 
     suspend fun state(): TrackInfo? {
@@ -84,14 +86,22 @@ class SpotifyApiClient(
         return all
     }
 
-    /** Loads the user's Liked Songs (`GET /v1/me/tracks`, requires `user-library-read`). */
+    /** Loads up to 150 of the user's Liked Songs (`GET /v1/me/tracks`, requires `user-library-read`). */
     suspend fun likedTracks(limit: Int = 50): List<TrackInfo> {
         lastError = null
-        val root = get("/me/tracks?limit=${limit.coerceIn(1, 50)}") ?: return emptyList()
-        val items = root["items"] as? JsonArray ?: return emptyList()
-        val tracks = items.mapNotNull { (it as? JsonObject)?.let { o -> SpotifyJsonParser.parseTrack(o) } }
-        logger?.i("Spotify liked tracks loaded: ${tracks.size} (err=${lastError ?: "none"})")
-        return tracks
+        val all = mutableListOf<TrackInfo>()
+        var nextPath: String? = "/me/tracks?limit=${limit.coerceIn(1, 50)}"
+        var pages = 0
+        while (nextPath != null && pages < 3) {
+            val root = get(nextPath) ?: break
+            val items = root["items"] as? JsonArray ?: break
+            all += items.mapNotNull { (it as? JsonObject)?.let { o -> SpotifyJsonParser.parseTrack(o) } }
+            val nextUrl = root["next"]?.jsonPrimitive?.contentOrNull
+            nextPath = nextUrl?.removePrefix(baseUrl)?.takeIf { it.startsWith("/") }
+            pages++
+        }
+        logger?.i("Spotify liked tracks loaded: ${all.size} (pages=$pages, err=${lastError ?: "none"})")
+        return all
     }
 
     suspend fun play(contextUri: String?): Boolean {

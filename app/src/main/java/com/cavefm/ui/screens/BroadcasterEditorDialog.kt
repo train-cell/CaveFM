@@ -29,6 +29,11 @@ import com.cavefm.ui.theme.TextMuted
 private val GEMINI_VOICES = listOf("Charon", "Fenrir", "Puck", "Orus", "Enceladus", "Aoede", "Kore", "Leda", "Zephyr")
 private val EDITABLE_FX =
     listOf(FxPreset.FM_BROADCAST, FxPreset.PIRATE_GRITTY, FxPreset.LATE_NIGHT_INTIMATE, FxPreset.CLEAN_STUDIO)
+private const val DEFAULT_NEW_DIRECTORS_NOTE =
+    "Natural Athenian pirate-radio delivery, close to the mic, sharp deadpan timing and warm attitude."
+private const val DEFAULT_NEW_SYSTEM_PROMPT =
+    "Caustic underground FM DJ broadcasting live from Athens. Roast modern absurdities, react to the " +
+        "exact track/weather/time with authentic spoken Greek & English slang, zero corporate radio clichés."
 
 /** Modal dialog to create or edit a broadcaster persona in Room. */
 @Composable
@@ -45,8 +50,8 @@ fun BroadcasterEditorDialog(
     var voice by remember { mutableStateOf(initial?.voiceName ?: "Charon") }
     var fx by remember { mutableStateOf(initial?.fxPreset ?: FxPreset.FM_BROADCAST) }
     var language by remember { mutableStateOf(initial?.languageOverride) }
-    var directorsNote by remember { mutableStateOf(initial?.directorsNote.orEmpty()) }
-    var styleRules by remember { mutableStateOf(initial?.styleRules.orEmpty()) }
+    var directorsNote by remember { mutableStateOf(initial?.directorsNote ?: DEFAULT_NEW_DIRECTORS_NOTE) }
+    var styleRules by remember { mutableStateOf(initial?.styleRules ?: DEFAULT_NEW_SYSTEM_PROMPT) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -148,12 +153,20 @@ fun BroadcasterEditorDialog(
                         }
                     }
                 }
-                OutlinedTextField(value = directorsNote, onValueChange = {
-                    directorsNote = it
-                }, label = { Text("Director's Note") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = styleRules, onValueChange = {
-                    styleRules = it
-                }, label = { Text("Style Rules") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = styleRules,
+                    onValueChange = { styleRules = it },
+                    label = { Text("DJ System Prompt (live generation)") },
+                    minLines = 3,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = directorsNote,
+                    onValueChange = { directorsNote = it },
+                    label = { Text("Voice Director's Note (TTS delivery)") },
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         },
         confirmButton = {

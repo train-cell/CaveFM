@@ -190,7 +190,9 @@ class SpotifyAuthAndApiClientTest {
                     .setResponseCode(200)
                     .setBody("""{"access_token":"tok_new","refresh_token":"ref_new","expires_in":3600}"""),
             )
+            assertEquals(0L, recreated.authGeneration.value)
             assertTrue(recreated.exchangeCode("auth_code_123"))
+            assertEquals(1L, recreated.authGeneration.value)
             assertTrue(recreated.connected.value)
             assertFalse(recreated.reauthRequired.value)
             val body = server.takeRequest().body.readUtf8()

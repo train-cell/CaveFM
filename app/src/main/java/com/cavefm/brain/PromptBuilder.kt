@@ -87,9 +87,16 @@ class PromptBuilder {
             }
         return buildString {
             append("You are ${persona.name}, ${persona.subtitle.ifBlank { "an underground FM DJ" }} on Cave FM 108.8.\n")
+            append("Voice & delivery direction: ")
             append(persona.directorsNote.ifBlank { "Underground pirate radio host." })
-            if (persona.styleRules.isNotBlank()) append(' ').append(persona.styleRules)
-            append('\n').append(langRule).append('\n')
+            append('\n')
+            if (persona.styleRules.isNotBlank()) {
+                append("DJ system prompt: ").append(persona.styleRules.trim()).append('\n')
+            }
+            if (settings.customSystemPrompt.isNotBlank()) {
+                append("Station custom system prompt: ").append(settings.customSystemPrompt.trim()).append('\n')
+            }
+            append(langRule).append('\n')
             append(toneRule).append('\n')
             append("Segment: ${segment.name}.\n")
             append(formatRule).append('\n')

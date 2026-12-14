@@ -82,6 +82,7 @@ fun CaveFmNavHost(
         .observePending()
         .collectAsStateWithLifecycle(emptyList())
     val spotifyConnected by container.spotifyAuth.connected.collectAsStateWithLifecycle()
+    val spotifyAuthGen by container.spotifyAuth.authGeneration.collectAsStateWithLifecycle()
     val spotifyAuthError by container.spotifyAuth.lastError.collectAsStateWithLifecycle()
     val debugLogs by container.logger.entries.collectAsStateWithLifecycle()
 
@@ -95,7 +96,7 @@ fun CaveFmNavHost(
     var spotifyClientId by remember { mutableStateOf(container.secureStorage.spotifyClientId) }
     var spotifyUserName by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(spotifyConnected) {
+    LaunchedEffect(spotifyConnected, spotifyAuthGen) {
         if (spotifyConnected) {
             spotifyUserName = runCatching { container.spotifyApi.currentUserDisplayName() }.getOrNull()
         }
@@ -162,6 +163,7 @@ fun CaveFmNavHost(
                 PlaylistsScreen(
                     spotify = container.spotifyApi,
                     spotifyConnected = spotifyConnected,
+                    authGeneration = spotifyAuthGen,
                     personas = personas,
                     onConnectSpotify = { connectSpotify(null, true) },
                     onPlayPlaylist = { pl -> scope.launch { ConsoleActions.playPlaylistOrLaunch(context, container, pl) } },

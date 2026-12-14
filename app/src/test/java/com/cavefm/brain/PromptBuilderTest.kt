@@ -81,4 +81,17 @@ class PromptBuilderTest {
         assertTrue(sharp.contains("zero hate speech", ignoreCase = true))
         assertTrue(!mild.contains("caustic", ignoreCase = true))
     }
+
+    @Test
+    fun customStationAndPersonaSystemPromptsAreInjectedIntoLiveGeneration() {
+        val custom =
+            prompts.systemInstruction(
+                settings.copy(customSystemPrompt = "Κράξε την κίνηση στον Κηφισό και τους crypto bros."),
+                persona.copy(styleRules = "Μίλα σαν παλιός πειρατής στα FM των Εξαρχείων."),
+                SegmentType.TRACK_BRIDGE,
+                false,
+            )
+        assertTrue(custom.contains("Station custom system prompt: Κράξε την κίνηση στον Κηφισό"))
+        assertTrue(custom.contains("DJ system prompt: Μίλα σαν παλιός πειρατής στα FM των Εξαρχείων."))
+    }
 }

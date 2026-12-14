@@ -129,6 +129,18 @@ class GeminiRouterTest {
                 assertEquals(secretKey, req1.getHeader("x-goog-api-key"))
                 assertFalse("API key leaked into LLM URL", req1.path!!.contains(secretKey))
                 assertFalse("Query param ?key= used", req1.path!!.contains("key="))
+                assertTrue(req1.body.readUtf8().contains("\"systemInstruction\""))
+
+                // Gemma models fold system prompt into contents so they never reject systemInstruction.
+                server.enqueue(
+                    MockResponse().setResponseCode(200).setBody(
+                        """{"candidates":[{"content":{"parts":[{"text":"Gemma OK"}]}}]}""",
+                    ),
+                )
+                assertEquals("Gemma OK", llm.generate(secretKey, "gemma-4-31b-it", "Be caustic", "Track: Nightcall"))
+                val gemmaBody = server.takeRequest().body.readUtf8()
+                assertFalse(gemmaBody.contains("\"systemInstruction\""))
+                assertTrue(gemmaBody.contains("Be caustic"))
 
                 server.enqueue(
                     MockResponse().setResponseCode(200).setBody(

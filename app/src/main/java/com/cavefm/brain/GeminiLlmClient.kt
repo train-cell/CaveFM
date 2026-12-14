@@ -44,9 +44,9 @@ class GeminiLlmClient(
     private val http: OkHttpClient =
         http
             .newBuilder()
-            .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(9, TimeUnit.SECONDS)
-            .callTimeout(12, TimeUnit.SECONDS)
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(7, TimeUnit.SECONDS)
+            .callTimeout(9, TimeUnit.SECONDS)
             .build()
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -57,16 +57,25 @@ class GeminiLlmClient(
         userPrompt: String,
     ): String =
         withContext(Dispatchers.IO) {
+            val isGemma = model.lowercase().startsWith("gemma-")
+            val effectiveUserPrompt =
+                if (isGemma && systemInstruction.isNotBlank()) {
+                    "SYSTEM INSTRUCTIONS (follow strictly):\n$systemInstruction\n\nBROADCAST CONTEXT:\n$userPrompt"
+                } else {
+                    userPrompt
+                }
             val payload =
                 buildJsonObject {
                     putJsonArray("contents") {
                         addJsonObject {
                             put("role", "user")
-                            putJsonArray("parts") { addJsonObject { put("text", userPrompt) } }
+                            putJsonArray("parts") { addJsonObject { put("text", effectiveUserPrompt) } }
                         }
                     }
-                    putJsonObject("systemInstruction") {
-                        putJsonArray("parts") { addJsonObject { put("text", systemInstruction) } }
+                    if (!isGemma && systemInstruction.isNotBlank()) {
+                        putJsonObject("systemInstruction") {
+                            putJsonArray("parts") { addJsonObject { put("text", systemInstruction) } }
+                        }
                     }
                     putJsonObject("generationConfig") {
                         put("temperature", 0.95)

@@ -56,6 +56,8 @@ class SpotifyAuthManager(
     val reauthRequired: StateFlow<Boolean> = _reauthRequired.asStateFlow()
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
+    private val _authGeneration = MutableStateFlow(0L)
+    val authGeneration: StateFlow<Long> = _authGeneration.asStateFlow()
 
     val clientId: String get() = storage.spotifyClientId.replace(Regex("\\s+"), "")
 
@@ -124,6 +126,7 @@ class SpotifyAuthManager(
                 storage.spotifyPendingVerifier = ""
                 storage.spotifyPendingState = ""
                 pendingState = null
+                _authGeneration.value += 1L
             }
             ok
         }

@@ -12,6 +12,7 @@ import com.cavefm.brain.ScriptRequest
 import com.cavefm.core.TimeProvider
 import com.cavefm.domain.model.CALLER_VOICES
 import com.cavefm.domain.model.SegmentType
+import kotlinx.coroutines.CancellationException
 import java.io.File
 import kotlin.math.pow
 
@@ -98,8 +99,9 @@ class LiveBreakFactory(
         scriptText: String,
         callerVoice: String?,
     ): Pair<com.cavefm.brain.RouterSelection, com.cavefm.brain.TtsAudio> {
+        val triedPairs = mutableSetOf<Pair<String, String>>()
         while (true) {
-            val sel = router.selectTts()
+            val sel = router.selectTts(excludePairs = triedPairs)
             try {
                 val audio =
                     tts.synthesize(
@@ -112,10 +114,14 @@ class LiveBreakFactory(
                     )
                 router.recordSuccess(sel.key.keyId, sel.model)
                 return sel to audio
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: GeminiHttpError) {
+                triedPairs += sel.key.keyId to sel.model
                 router.recordError(sel.key.keyId, sel.model, e.code, e.body)
                 logger?.w("TTS HTTP ${e.code} on ${sel.key.keyId}/${sel.model} -> rotating")
             } catch (e: Exception) {
+                triedPairs += sel.key.keyId to sel.model
                 router.recordIoError(sel.key.keyId, sel.model)
                 logger?.w("TTS error on ${sel.key.keyId}/${sel.model}: ${e.message} -> rotating")
             }
