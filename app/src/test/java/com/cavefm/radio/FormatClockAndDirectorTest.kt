@@ -179,6 +179,7 @@ class FormatClockAndDirectorTest {
             assertEquals(DirectorPhase.MONITORING, h.director.state.value.phase)
             assertNull(h.director.state.value.armed)
             assertEquals(1, h.log.inserted.size)
+            h.director.maintain()
             assertTrue("Cache pruner must cap files at cacheMaxFiles=2", (cache.listFiles()?.size ?: 0) <= 2)
         }
 
