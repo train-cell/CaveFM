@@ -32,7 +32,7 @@ object DiagnosticsExporter {
                     put("language", settings.language.name)
                     put("timezone", settings.timezone)
                     put("edginess", settings.edginess)
-                    put("sla", snapshot.preGenSlaPercent)
+                    put("sla", snapshot.preGenSlaPercent.takeIf { it.isFinite() })
                     put("pregenHits", snapshot.pregenHits)
                     put("pregenMissedDeadlines", snapshot.pregenMissedDeadlines)
                     put("offlineFallbacks", snapshot.offlineFallbacks)
@@ -119,8 +119,8 @@ object DiagnosticsExporter {
                 appendLine("cavefm_device_battery_percent ${snapshot.device.batteryPct}")
                 appendLine("# TYPE cavefm_device_disk_free_mb gauge")
                 appendLine("cavefm_device_disk_free_mb ${snapshot.device.diskFreeMb}")
+                appendLine("# TYPE cavefm_breaks_aired_total counter")
                 snapshot.breaksAiredByType.forEach { (type, count) ->
-                    appendLine("# TYPE cavefm_breaks_aired_total counter")
                     appendLine("cavefm_breaks_aired_total{segment=\"$type\"} $count")
                 }
             }

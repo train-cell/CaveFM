@@ -1,6 +1,7 @@
 package com.cavefm.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.cavefm.core.TimeProvider
 import com.cavefm.data.repo.SettingsRepository
 import com.cavefm.domain.model.ArmedBreak
@@ -10,6 +11,8 @@ import com.cavefm.domain.model.ShoutoutItem
 import com.cavefm.domain.model.TrackInfo
 import com.cavefm.radio.RadioDirector
 import com.cavefm.radio.ShoutoutSource
+import com.cavefm.service.StationCommand
+import com.cavefm.service.execute
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,7 +31,12 @@ data class StationUiState(
     val muted: Boolean = false,
     val kiosk: Boolean = false,
     val broadcasterOverride: String? = null,
+    val outputLost: Boolean = false,
+    val lastFailure: String? = null,
+    val speaking: ArmedBreak? = null,
+    val sending: Boolean = false,
     val shoutoutError: String? = null,
+    val lastShoutoutId: Long = 0,
 )
 
 /**
@@ -40,14 +48,15 @@ class StationViewModel(
     private val settingsRepo: SettingsRepository,
     private val shoutouts: ShoutoutSource,
     private val clock: TimeProvider,
-    private val scope: CoroutineScope,
-    private val stationControl: (Boolean) -> Unit = {},
+    scope: CoroutineScope? = null,
+    private val dispatch: (StationCommand, String?) -> Unit = director::execute,
 ) : ViewModel() {
+    private val worker = scope ?: viewModelScope
     private val _state = MutableStateFlow(StationUiState())
     val state: StateFlow<StationUiState> = _state.asStateFlow()
 
     init {
-        scope.launch {
+        worker.launch {
             director.state.collect { ds ->
                 _state.update {
                     it.copy(
@@ -56,6 +65,9 @@ class StationViewModel(
                         nextTrack = ds.nextTrack,
                         activePersona = ds.activePersona,
                         armed = ds.armed,
+                        speaking = ds.speaking,
+                        outputLost = ds.outputLost,
+                        lastFailure = ds.lastFailure,
                         lastQuote = ds.lastQuote,
                         muted = ds.muted,
                     )
@@ -64,35 +76,38 @@ class StationViewModel(
         }
     }
 
-    fun startStation() {
-        stationControl(true)
-        director.start()
-    }
+    fun startStation() = dispatch(StationCommand.START, null)
 
-    fun stopStation() {
-        stationControl(false)
-        director.stop()
-    }
+    fun stopStation() = dispatch(StationCommand.STOP, null)
 
-    fun toggleMute() = director.setMuted(!director.state.value.muted)
+    fun toggleMute() = dispatch(StationCommand.TOGGLE_MUTE, null)
+
+    fun skip() = dispatch(StationCommand.SKIP_BREAK, null)
+
+    fun confirmOutput() = dispatch(StationCommand.CONFIRM_OUTPUT, null)
 
     fun setBroadcaster(name: String?) {
-        director.setBroadcasterOverride(name)
+        dispatch(StationCommand.BROADCASTER, name)
         _state.update { it.copy(broadcasterOverride = name) }
     }
 
     fun toggleKiosk() = _state.update { it.copy(kiosk = !it.kiosk) }
 
-    fun forceBreak() = director.forceBreak()
+    fun forceBreak() = dispatch(StationCommand.FORCE_BREAK, null)
 
-    fun dropStinger() = director.dropStinger()
+    fun dropStinger() = dispatch(StationCommand.DROP_STINGER, null)
 
-    fun playSkit() = director.playSkit()
+    fun playSkit() = dispatch(StationCommand.SKIT, null)
+
+    fun classic(enable: Boolean) = settingsRepo.update { it.copy(classic = enable) }
+
+    fun night(enable: Boolean) = settingsRepo.update { it.copy(nightDim = enable) }
 
     /** Queues a shoutout; rejects empty or >240-char messages. */
     fun sendShoutout(
         sender: String,
         message: String,
+        onSaved: () -> Unit = {},
     ): Boolean {
         val trimmed = message.trim()
         when {
@@ -105,16 +120,42 @@ class StationViewModel(
                 return false
             }
         }
-        scope.launch {
-            shoutouts.insert(
-                ShoutoutItem(
-                    sender = sender.trim().ifBlank { "Anonymous" },
-                    message = trimmed,
-                    createdAtEpochMs = clock.epochMillis(),
-                ),
-            )
-            _state.update { it.copy(shoutoutError = null) }
+        if (state.value.sending) return false
+        _state.update { it.copy(sending = true, shoutoutError = null) }
+        worker.launch {
+            try {
+                val id =
+                    shoutouts.insert(
+                        ShoutoutItem(
+                            sender = sender.trim().ifBlank { "Anonymous" },
+                            message = trimmed,
+                            createdAtEpochMs = clock.epochMillis(),
+                        ),
+                    )
+                _state.update { it.copy(lastShoutoutId = id) }
+                onSaved()
+            } catch (
+                e: kotlinx.coroutines.CancellationException,
+            ) {
+                throw e
+            } catch (
+                _: Exception,
+            ) {
+                _state.update { it.copy(shoutoutError = "Could not save. Retry.") }
+            } finally {
+                _state.update { it.copy(sending = false) }
+            }
         }
         return true
+    }
+
+    /** R03: cancels the most recently queued shoutout and clears the undo handle. */
+    fun undoLastShoutout() {
+        val id = state.value.lastShoutoutId
+        if (id <= 0L) return
+        worker.launch {
+            runCatching { shoutouts.undo(id) }
+            _state.update { it.copy(lastShoutoutId = 0L) }
+        }
     }
 }

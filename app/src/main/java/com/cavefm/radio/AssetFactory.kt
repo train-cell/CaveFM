@@ -1,18 +1,24 @@
 package com.cavefm.radio
 
 import com.cavefm.audio.dsp.BroadcastDspChain
+import com.cavefm.audio.dsp.MusicalBedSynth
 import com.cavefm.audio.dsp.ProceduralSfxSynth
+import com.cavefm.audio.dsp.TalkoverBedStyle
 import com.cavefm.audio.dsp.WavCodec
 import com.cavefm.brain.GeminiHttpError
 import com.cavefm.brain.GeminiRouter
+import com.cavefm.brain.SynthesisBudget
+import com.cavefm.brain.SynthesisPurpose
 import com.cavefm.brain.TtsGateway
 import com.cavefm.core.TimeProvider
 import com.cavefm.domain.defaults.DefaultStationBible
 import com.cavefm.domain.model.PrebuiltScript
 import com.cavefm.domain.model.SegmentType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import java.io.File
-import kotlin.random.Random
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /** Rendered asset inventory per folder. */
 data class AssetCounts(
@@ -38,7 +44,12 @@ class AssetFactory(
     private val clock: TimeProvider,
     private val routerProvider: (() -> GeminiRouter)? = null,
     private val rpmSpacerMs: Long = 1_500L,
+    private val bedGain: () -> Float = { -18f },
+    private val budget: SynthesisBudget? = null,
+    private val voices: com.cavefm.brain.VoicePipeline? = null,
+    private val lan: () -> com.cavefm.brain.LocalLanAiConfig = { com.cavefm.brain.LocalLanAiConfig() },
 ) {
+    private val manifestStore = AssetManifestStore(File(assetsRoot, "manifest.json"))
     private val sfxDir get() = File(assetsRoot, "sfx")
     private val jinglesDir get() = File(assetsRoot, "jingles")
     private val skitsDir get() = File(assetsRoot, "skits")
@@ -46,10 +57,10 @@ class AssetFactory(
 
     fun counts(): AssetCounts =
         AssetCounts(
-            sfx = sfxDir.listFiles()?.size ?: 0,
-            stingers = jinglesDir.listFiles()?.size ?: 0,
-            skits = skitsDir.listFiles()?.size ?: 0,
-            fallbacks = fallbackDir.listFiles()?.size ?: 0,
+            sfx = sfxDir.listFiles { f -> f.extension == "wav" }?.size ?: 0,
+            stingers = jinglesDir.listFiles { f -> f.extension == "wav" }?.size ?: 0,
+            skits = skitsDir.listFiles { f -> f.extension == "wav" }?.size ?: 0,
+            fallbacks = fallbackDir.listFiles { f -> f.extension == "wav" }?.size ?: 0,
         )
 
     /** Renders every missing asset; reports progress and honours cancellation. */
@@ -72,10 +83,8 @@ class AssetFactory(
             done++
             onProgress("SFX $done/3", done, 3)
         }
-        val scripts =
-            DefaultStationBible.stingers + DefaultStationBible.parodySkits +
-                DefaultStationBible.offlineFallbacks
-        if (apiKey().isBlank()) {
+        val scripts = scripts()
+        if (apiKey().isBlank() && !(voices != null && lan().enabled && lan().ttsEnabled)) {
             onProgress("SFX 3/3 ready — add Gemini key for voice assets", 3, 3)
             return counts()
         }
@@ -85,7 +94,11 @@ class AssetFactory(
             if (isCancelled()) return counts()
             val file = fileFor(script)
             if (file == null || !file.exists()) {
-                val res = runCatching { render(script) }
+                if (budget != null && !budget.tryAcquire(SynthesisPurpose.BATCH)) {
+                    onProgress("Daily synthesis budget reached ($done/$total)", done, total)
+                    return counts()
+                }
+                val res = runCatching { render(script) }.onFailure { if (it is CancellationException) throw it }
                 if (res.isFailure) failed++
                 if (rpmSpacerMs > 0L) delay(rpmSpacerMs)
             }
@@ -96,11 +109,44 @@ class AssetFactory(
         return counts()
     }
 
+    fun inspectAsset(script: PrebuiltScript): AssetInspection {
+        val file = fileFor(script) ?: return AssetInspection(AssetManifestStore.keyOf(script), AssetHealth.MISSING)
+        return manifestStore.inspect(script, file)
+    }
+
+    fun scripts() =
+        DefaultStationBible.offlineFallbacks
+            .mapIndexed { i, script ->
+                script.copy(personaName = DefaultStationBible.defaultPersonas[i % 3].name)
+            }.let {
+                it.take(3) + DefaultStationBible.stingers.take(1) + DefaultStationBible.stingers.drop(1) +
+                    it.drop(3) + DefaultStationBible.parodySkits
+            }
+
+    fun inspectAll(): List<AssetInspection> = scripts().map { inspectAsset(it) }
+
+    suspend fun rebuildUnhealthy(
+        scripts: List<PrebuiltScript>,
+        isCancelled: () -> Boolean = { false },
+    ): Int {
+        ensureDirs()
+        var rebuilt = 0
+        for (script in scripts) {
+            if (isCancelled()) break
+            if (inspectAsset(script).health != AssetHealth.VALID) {
+                if (budget != null && !budget.tryAcquire(SynthesisPurpose.BATCH)) break
+                val ok = runCatching { render(script) }.onFailure { if (it is CancellationException) throw it }.isSuccess
+                if (ok) rebuilt++
+                if (rpmSpacerMs > 0L) delay(rpmSpacerMs)
+            }
+        }
+        return rebuilt
+    }
+
     /** Re-renders one script (Regenerate All / individual tap). */
     suspend fun regenerate(script: PrebuiltScript): File? {
-        val file = fileFor(script) ?: return null
-        file.delete()
-        return runCatching { render(script) }.getOrNull()
+        if (budget?.tryAcquire(SynthesisPurpose.BATCH) == false)return null
+        return runCatching { render(script) }.onFailure { if (it is CancellationException) throw it }.getOrNull()
     }
 
     private suspend fun render(script: PrebuiltScript): File {
@@ -111,7 +157,14 @@ class AssetFactory(
         val caller = script.callerVoiceName
         val router = routerProvider?.invoke()
         val audio =
-            if (router != null) {
+            if (voices != null) {
+                voices
+                    .render(
+                        lan(),
+                        com.cavefm.brain.TtsPrompt(directorNote, script.text, voiceName = voice, callerVoice = caller),
+                        SynthesisPurpose.BATCH,
+                    ).second
+            } else if (router != null) {
                 synthesizeViaRouter(router, directorNote, script.text, voice, caller)
             } else {
                 tts.synthesize(apiKey(), ttsModel(), directorNote, script.text, voice, caller)
@@ -119,13 +172,14 @@ class AssetFactory(
         var mastered = BroadcastDspChain.trimSilenceAndFade(audio.samples, audio.sampleRate)
         mastered = BroadcastDspChain.process(mastered, audio.sampleRate, script.fxPreset)
         if (script.segmentType == SegmentType.PARODY_SKIT) {
-            mastered = BroadcastDspChain.mixWithBed(mastered, ambientBed(audio.sampleRate), audio.sampleRate)
+            mastered = BroadcastDspChain.mixWithBed(mastered, ambientBed(audio.sampleRate), audio.sampleRate, bedGain())
         }
         if (script.segmentType == SegmentType.STINGER) {
             val click = ProceduralSfxSynth.generateStaticClick(audio.sampleRate)
             mastered = click + mastered
         }
         writeWav(file, mastered, audio.sampleRate)
+        manifestStore.record(script, file, mastered.size.toFloat() / audio.sampleRate)
         return file
     }
 
@@ -142,6 +196,8 @@ class AssetFactory(
                 val audio = tts.synthesize(sel.key.apiKey, sel.model, directorNote, text, voice, caller)
                 router.recordSuccess(sel.key.keyId, sel.model)
                 return audio
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: GeminiHttpError) {
                 router.recordError(sel.key.keyId, sel.model, e.code, e.body)
             } catch (e: Exception) {
@@ -158,15 +214,9 @@ class AssetFactory(
             else -> null
         }
 
-    /** Low-level procedural bed for skits: filtered noise, -26 dBFS. */
-    private fun ambientBed(sampleRate: Int): FloatArray {
-        val n = sampleRate * 8
-        val rnd = Random(99)
-        val lp =
-            com.cavefm.audio.dsp.BiquadFilter
-                .lowPass(sampleRate, 900.0)
-        return FloatArray(n) { lp.process(((rnd.nextFloat() * 2 - 1) * 0.05).toDouble()).toFloat() * 0.6f }
-    }
+    /** Procedural musical talkover bed for skits (LOFI_PIANO / SUB_PULSE / VINYL_WARM). */
+    private fun ambientBed(sampleRate: Int): FloatArray =
+        MusicalBedSynth.generate(TalkoverBedStyle.LOFI_PIANO, sampleRate, durationSec = 8.0f, seed = 99L)
 
     private fun writeWav(
         file: File,
@@ -175,7 +225,14 @@ class AssetFactory(
     ) {
         val shorts = ShortArray(samples.size) { (samples[it].coerceIn(-1f, 1f) * 32767f).toInt().toShort() }
         file.parentFile?.mkdirs()
-        file.writeBytes(WavCodec.encode(shorts, sampleRate))
+        val tmp = File.createTempFile("new-", ".part", file.parentFile)
+        try {
+            tmp.writeBytes(WavCodec.encode(shorts, sampleRate))
+            check(WavCodec.decode(tmp.readBytes()).samples.isNotEmpty())
+            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            tmp.delete()
+        }
     }
 
     private fun ensureDirs() {

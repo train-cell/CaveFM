@@ -190,13 +190,39 @@ class SecureStorage(
         get() = store.getString(KEY_SPOTIFY_PKCE_STATE)?.let { decryptToString(it) } ?: ""
         set(value) = putOrRemove(KEY_SPOTIFY_PKCE_STATE, value)
 
+    var localLanApiToken: String
+        get() = store.getString(KEY_LOCAL_LAN_TOKEN)?.let { decryptToString(it) } ?: ""
+        set(value) = putOrRemove(KEY_LOCAL_LAN_TOKEN, value)
+
+    var lanMetricsToken: String
+        get() = store.getString(KEY_LAN_METRICS_TOKEN)?.let { decryptToString(it) } ?: ""
+        set(value) = putOrRemove(KEY_LAN_METRICS_TOKEN, value)
+
+    var webhookUrl: String
+        get() = store.getString(KEY_WEBHOOK_URL)?.let { decryptToString(it) } ?: ""
+        set(value) = putOrRemove(KEY_WEBHOOK_URL, value)
+
+    var webhookBearerToken: String
+        get() = store.getString(KEY_WEBHOOK_TOKEN)?.let { decryptToString(it) } ?: ""
+        set(value) = putOrRemove(KEY_WEBHOOK_TOKEN, value)
+
+    var automationToken: String
+        get() = store.getString(KEY_AUTOMATION_TOKEN)?.let { decryptToString(it) } ?: ""
+        set(value) = putOrRemove(KEY_AUTOMATION_TOKEN, value)
+
     /** Every live secret, used to register them with the [SecretRedactor]. */
     fun allSecrets(): List<String> =
         buildList {
             addAll(geminiApiKeys())
-            listOf(spotifyClientId, spotifyAccessToken, spotifyRefreshToken)
-                .filter { it.isNotBlank() }
-                .forEach { add(it) }
+            listOf(
+                spotifyClientId,
+                spotifyAccessToken,
+                spotifyRefreshToken,
+                localLanApiToken,
+                lanMetricsToken,
+                webhookBearerToken,
+                automationToken,
+            ).filter { it.isNotBlank() }.forEach { add(it) }
         }
 
     private fun putOrRemove(
@@ -223,6 +249,11 @@ class SecureStorage(
         const val KEY_SPOTIFY_EXPIRES_AT = "spotify_token_expires_at"
         const val KEY_SPOTIFY_PKCE_VERIFIER = "spotify_pkce_verifier"
         const val KEY_SPOTIFY_PKCE_STATE = "spotify_pkce_state"
+        const val KEY_LOCAL_LAN_TOKEN = "local_lan_api_token"
+        const val KEY_LAN_METRICS_TOKEN = "lan_metrics_bearer_token"
+        const val KEY_WEBHOOK_URL = "outbound_webhook_url"
+        const val KEY_WEBHOOK_TOKEN = "outbound_webhook_token"
+        const val KEY_AUTOMATION_TOKEN = "local_automation_token"
 
         fun fromContext(context: Context): SecureStorage =
             SecureStorage(

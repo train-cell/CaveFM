@@ -8,16 +8,16 @@ import com.cavefm.audio.dsp.BroadcastDspChain
 import com.cavefm.audio.dsp.WavCodec
 import com.cavefm.brain.BroadcastContext
 import com.cavefm.brain.ScriptRequest
+import com.cavefm.brain.SynthesisPurpose
 import com.cavefm.di.AppContainer
 import com.cavefm.domain.model.DjPersona
 import com.cavefm.domain.model.PrebuiltScript
 import com.cavefm.domain.model.SegmentType
-import com.cavefm.domain.model.ShoutoutItem
 import com.cavefm.domain.model.SpotifyPlaylist
 import com.cavefm.domain.model.StationSettings
 import com.cavefm.domain.model.TrackInfo
-import com.cavefm.telemetry.DiagnosticsExporter
-import kotlinx.coroutines.CancellationException
+import com.cavefm.radio.PipelineStage
+import com.cavefm.radio.PipelineStepperState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -29,13 +29,16 @@ internal object ConsoleActions {
         container: AppContainer,
         persona: DjPersona,
         settings: StationSettings,
+        drySample: (com.cavefm.brain.TtsAudio) -> Unit = {},
+        progress: (PipelineStepperState) -> Unit = {},
         onStatus: (String) -> Unit = {},
     ): String =
         withContext(Dispatchers.Default) {
             runCatching {
+                progress(PipelineStepperState("preview", PipelineStage.SCRIPT))
                 onStatus("Writing ${persona.name}'s script…")
                 val script =
-                    container.scriptGenerator.generate(
+                    container.scriptGenerator.generatePreferred(
                         ScriptRequest(
                             persona = persona,
                             settings = settings,
@@ -53,61 +56,48 @@ internal object ConsoleActions {
                                 ),
                             twoSpeaker = false,
                         ),
+                        { container.ai.buildProviderRegistry() },
                     )
                 onStatus("Rendering ${persona.voiceName} voice (LLM ${script.llmMs}ms)…")
+                var step = PipelineStepperState("preview", PipelineStage.VOICE, script.llmModel, script.llmMs)
+                progress(step)
                 val ttsStart = container.clock.epochMillis()
-                val (ttsSel, audio) = synthesizeAuditionWithFailover(container, persona, script.text)
+                val (ttsSel, audio) =
+                    container.ai.voices.render(
+                        settings.localLanAi,
+                        com.cavefm.brain.TtsPrompt(persona.directorsNote, script.text, voiceName = persona.voiceName),
+                        SynthesisPurpose.PREVIEW,
+                    )
                 val ttsMs = container.clock.epochMillis() - ttsStart
+                step = step.copy(stage = PipelineStage.DSP, voiceModel = ttsSel.model, voiceMs = ttsMs)
+                progress(step)
                 val dspStart = container.clock.epochMillis()
                 val trimmed = BroadcastDspChain.trimSilenceAndFade(audio.samples, audio.sampleRate)
+                drySample(com.cavefm.brain.TtsAudio(trimmed.copyOf(), audio.sampleRate))
                 val mastered = BroadcastDspChain.process(trimmed, audio.sampleRate, persona.fxPreset)
                 val dspMs = container.clock.epochMillis() - dspStart
+                step = step.copy(stage = PipelineStage.PLAY, dspMs = dspMs)
+                progress(step)
                 val summary =
                     "LLM ${script.llmMs}ms (${script.llmModel}) • TTS ${ttsMs}ms (${ttsSel.model}) • DSP ${dspMs}ms — ${script.text.take(
                         72,
                     )}"
                 onStatus(summary)
                 container.logger.i("Audition OK: $summary")
-                container.player.play(mastered, audio.sampleRate)
-                summary
+                val res = container.priorityGate.playPreview(mastered, audio.sampleRate)
+                progress(step.copy(stage = if (res.success)PipelineStage.DONE else PipelineStage.FAILED, errorReason = res.rejectedReason))
+                if (!res.success) {
+                    "Preview deferred — live DJ is on air"
+                } else {
+                    summary
+                }
             }.getOrElse { err ->
+                if (err is kotlinx.coroutines.CancellationException)throw err
+                progress(PipelineStepperState("preview", PipelineStage.FAILED, errorReason = err.javaClass.simpleName))
                 container.logger.w("Audition failed: ${err.message}", err)
-                "Audition failed: ${err.message}"
+                "Audition failed: ${err.javaClass.simpleName}"
             }
         }
-
-    private suspend fun synthesizeAuditionWithFailover(
-        container: AppContainer,
-        persona: DjPersona,
-        scriptText: String,
-    ): Pair<com.cavefm.brain.RouterSelection, com.cavefm.brain.TtsAudio> {
-        val triedPairs = mutableSetOf<Pair<String, String>>()
-        while (true) {
-            val sel = container.router.selectTts(excludePairs = triedPairs)
-            try {
-                val audio =
-                    container.ttsClient.synthesize(
-                        sel.key.apiKey,
-                        sel.model,
-                        persona.directorsNote,
-                        scriptText,
-                        persona.voiceName,
-                    )
-                container.router.recordSuccess(sel.key.keyId, sel.model)
-                return sel to audio
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: com.cavefm.brain.GeminiHttpError) {
-                triedPairs += sel.key.keyId to sel.model
-                container.router.recordError(sel.key.keyId, sel.model, e.code, e.body)
-                container.logger.w("Audition TTS HTTP ${e.code} on ${sel.model}; failing over")
-            } catch (e: Exception) {
-                triedPairs += sel.key.keyId to sel.model
-                container.router.recordIoError(sel.key.keyId, sel.model)
-                container.logger.w("Audition TTS error on ${sel.model}: ${e.message}; failing over")
-            }
-        }
-    }
 
     suspend fun playWavFile(
         container: AppContainer,
@@ -117,7 +107,7 @@ internal object ConsoleActions {
         runCatching {
             val wav = WavCodec.decode(file.readBytes())
             val pcm = FloatArray(wav.samples.size) { wav.samples[it] / 32768f }
-            container.player.play(pcm, wav.sampleRate)
+            container.priorityGate.playPreview(pcm, wav.sampleRate)
         }
     }
 
@@ -163,38 +153,59 @@ internal object ConsoleActions {
         }
     }
 
-    suspend fun dedicateTrack(
+    fun diagnostics(
+        context: Context,
         container: AppContainer,
-        track: TrackInfo,
+        lines: List<String>,
+    ): String =
+        com.cavefm.telemetry.IssueDiagnosticsBuilder
+            .build(
+                context.packageManager
+                    .getPackageInfo(context.packageName, 0)
+                    .versionName
+                    .orEmpty(),
+                container.radio.musicSource.type,
+                container.telemetry.snapshot.value,
+                container.settingsRepo.settings.value,
+                lines,
+                lines.isNotEmpty(),
+                container.redactor,
+            ).previewText
+
+    fun shareDiagnostics(
+        context: Context,
+        text: String,
     ) {
-        runCatching { container.spotifyApi.queue("spotify:track:${track.id}") }
-        container.shoutoutSource.insert(
-            ShoutoutItem(
-                sender = "Listener Dedication",
-                message = "Next up by request: ${track.displayName}",
-                requestedTrackUri = "spotify:track:${track.id}",
-                createdAtEpochMs = container.clock.epochMillis(),
+        context.startActivity(
+            Intent.createChooser(
+                Intent(Intent.ACTION_SEND)
+                    .setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, text),
+                "CaveFM diagnostics",
             ),
         )
     }
 
-    fun shareDiagnostics(
+    fun shareClip(
         context: Context,
-        container: AppContainer,
+        file: File,
     ) {
-        val prom = DiagnosticsExporter.prometheusText(container.telemetry.snapshot.value, container.redactor)
-        val logs =
-            container.logger
-                .recentLines()
-                .takeLast(80)
-                .joinToString("\n")
-        val text = "$prom\n\n# RECENT REDACTED LOGS\n$logs"
-        context.startActivity(
-            Intent.createChooser(
-                Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text),
-                "CaveFM redacted diagnostics & logs",
-            ),
-        )
+        runCatching {
+            val uri =
+                androidx.core.content.FileProvider
+                    .getUriForFile(context, context.packageName + ".fileprovider", file)
+            val send =
+                Intent(Intent.ACTION_SEND)
+                    .setType(if (file.extension == "svg")"image/svg+xml" else "audio/wav")
+                    .putExtra(Intent.EXTRA_STREAM, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            send.clipData = android.content.ClipData.newRawUri("CaveFM", uri)
+            context.startActivity(Intent.createChooser(send, "Share clip"))
+        }.onFailure {
+            android.widget.Toast
+                .makeText(context, "Clip unavailable", android.widget.Toast.LENGTH_SHORT)
+                .show()
+        }
     }
 
     fun openSpotify(context: Context): Boolean {

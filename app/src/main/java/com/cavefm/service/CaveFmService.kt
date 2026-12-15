@@ -47,8 +47,9 @@ class CaveFmService : Service() {
                 intent: Intent,
             ) {
                 if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
-                    container.player.stopActive()
+                    container.director.setOutputLost(true)
                     container.recordBluetoothDisconnected()
+                    serviceScope.launch { container.radio.transport.pause() }
                     container.logger.w("Bluetooth/audio output became noisy — halted active voice playback")
                 }
             }
@@ -71,7 +72,7 @@ class CaveFmService : Service() {
         ServiceCompat.startForeground(
             this,
             NOTIFICATION_ID,
-            buildNotification("CAVE FM 108.8 — MONITORING", null),
+            buildNotification(identity(), null),
             fgsType,
         )
         ContextCompat.registerReceiver(
@@ -83,10 +84,50 @@ class CaveFmService : Service() {
         noisyRegistered = true
         serviceScope.launch {
             container.director.state
-                .distinctUntilChangedBy { listOf(it.phase, it.activePersona?.name, it.currentTrack?.id, it.muted) }
+                .distinctUntilChangedBy { listOf(it.phase, it.activePersona?.name, it.currentTrack?.id, it.muted, it.outputLost) }
                 .collect { state -> updateNotification(state) }
         }
-        container.director.start()
+        serviceScope.launch {
+            val timer = container.storage.scheduleController
+            var fading = false
+            while (true) {
+                val left = timer.sleepRemainingMs()
+                if (left == 0L) {
+                    timer.sleep(0)
+                    stop(this@CaveFmService)
+                    break
+                }
+                if (left != null && left < 30000) {
+                    container.radio.transport.volume(left / 30000f)
+                    fading = true
+                } else if (fading) {
+                    container.radio.transport.volume(1f)
+                    fading = false
+                }
+                kotlinx.coroutines.delay(500)
+            }
+        }
+        serviceScope.launch(Dispatchers.IO) {
+            while (true) {
+                try {
+                    val db = container.db
+                    val cutoff = container.clock.epochMillis() - 30L * 86_400_000
+                    container.director.maintain()
+                    db.broadcastLogDao().pruneOlderThan(cutoff)
+                    db.telemetrySampleDao().pruneOlderThan(cutoff)
+                    db.usedHeadlineDao().pruneOlderThan(cutoff)
+                    db.shoutoutDao().deleteConsumed()
+                    db.ledger().pruneEvents(cutoff)
+                    db.ledger().pruneRequests(cutoff)
+                    db.query("PRAGMA wal_checkpoint(PASSIVE)", emptyArray()).use { it.moveToFirst() }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    container.logger.w("Maintenance failed")
+                }
+                kotlinx.coroutines.delay(3600000L)
+            }
+        }
     }
 
     override fun onStartCommand(
@@ -94,21 +135,41 @@ class CaveFmService : Service() {
         flags: Int,
         startId: Int,
     ): Int {
-        when (intent?.action) {
-            ACTION_STOP -> {
-                container.director.stop()
-                stopSelf()
+        val cmd =
+            if (intent == null) {
+                StationCommand.START
+            } else {
+                StationCommand.entries.firstOrNull {
+                    intent.action == "com.cavefm.action." + it.name
+                }
             }
-            ACTION_FORCE_BREAK -> container.director.forceBreak()
-            ACTION_DROP_STINGER -> container.director.dropStinger()
-            ACTION_TOGGLE_MUTE -> container.director.setMuted(!container.director.state.value.muted)
+        val stopped = container.director.state.value.phase == DirectorPhase.STOPPED
+        if (cmd == null || cmd == StationCommand.STOP || (stopped && cmd != StationCommand.START)) {
+            if (cmd == StationCommand.STOP) {
+                container.radio.transport.stop()
+                container.director.stop()
+            }
+            if (stopped &&
+                cmd != null &&
+                cmd in setOf(StationCommand.TOGGLE_MUTE, StationCommand.BROADCASTER, StationCommand.CONFIRM_OUTPUT)
+            ) {
+                if (cmd == StationCommand.CONFIRM_OUTPUT)container.confirmOutput()
+                container.director.execute(cmd, intent?.getStringExtra("value"))
+            }
+            if (stopped || cmd == StationCommand.STOP) stopSelfResult(startId)
+            return START_NOT_STICKY
         }
+        if (cmd == StationCommand.START)container.radio.transport.start()
+        if (cmd == StationCommand.CONFIRM_OUTPUT) container.confirmOutput()
+        container.director.execute(cmd, intent?.getStringExtra("value"))
         return START_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        container.radio.transport.stop()
+        container.storage.scheduleController.sleep(0)
         serviceScope.cancel()
         if (noisyRegistered) {
             runCatching { unregisterReceiver(noisyReceiver) }
@@ -116,7 +177,7 @@ class CaveFmService : Service() {
         }
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
-        container.director.stop()
+        if (container.director.state.value.phase != DirectorPhase.STOPPED)container.director.stop()
         super.onDestroy()
     }
 
@@ -153,6 +214,10 @@ class CaveFmService : Service() {
             PendingIntent.FLAG_IMMUTABLE,
         )
 
+    private fun identity() =
+        container.settingsRepo.settings.value
+            .let { it.stationName + " " + it.frequency }
+
     private fun updateNotification(state: DirectorState) {
         val dj = state.activePersona?.name ?: "Cave FM"
         val phase =
@@ -163,8 +228,16 @@ class CaveFmService : Service() {
                 DirectorPhase.MONITORING -> "MONITORING"
                 DirectorPhase.STOPPED -> "STOPPED"
             }
-        val title = "CAVE FM 108.8 — $phase [$dj]"
-        val subtitle = state.currentTrack?.displayName ?: if (state.muted) "AI Breaks Muted" else "Waiting for Spotify"
+        val title = identity() + " — $phase [$dj]"
+        val subtitle =
+            if (state.outputLost) {
+                "Output disconnected"
+            } else if (state.muted) {
+                "AI Breaks Muted"
+            } else {
+                state.currentTrack?.displayName
+                    ?: "Waiting"
+            }
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(title, subtitle))
     }
 
@@ -176,6 +249,15 @@ class CaveFmService : Service() {
         const val ACTION_TOGGLE_MUTE = "com.cavefm.action.TOGGLE_MUTE"
         const val WAKE_LOCK_TAG = "CaveFM:RadioDirectorWakeLock"
         const val NOTIFICATION_ID = 1088
+
+        fun dispatch(
+            context: Context,
+            command: StationCommand,
+            value: String? = null,
+        ) {
+            val intent = Intent(context, CaveFmService::class.java).setAction("com.cavefm.action." + command.name).putExtra("value", value)
+            if (command == StationCommand.START) ContextCompat.startForegroundService(context, intent) else context.startService(intent)
+        }
 
         fun start(context: Context) {
             val intent = Intent(context, CaveFmService::class.java).setAction(ACTION_START)

@@ -52,6 +52,7 @@ class RedactedLogger(
     private val redactor: SecretRedactor,
     private val tag: String = "CaveFM",
     private val logFile: File? = null,
+    private val structured: com.cavefm.telemetry.StructuredJsonlLogger? = null,
     private val sink: (String) -> Unit = { android.util.Log.i(tag, it) },
 ) {
     private val lock = Any()
@@ -87,14 +88,38 @@ class RedactedLogger(
         },
     )
 
+    fun trace(
+        id: String,
+        status: String,
+        reason: String?,
+    ) = emit(if (reason == null)"I" else "W", "Break $status " + reason.orEmpty(), id)
+
     private fun emit(
         level: String,
         raw: String,
+        breakId: String? = null,
     ) {
-        val clean = redactor.redact(raw)
+        val prefix = raw.substringBefore(' ')
+        val module = if (prefix in setOf("LLM", "TTS", "Spotify", "Audition", "Break"))prefix else "System"
+        val clean =
+            if (structured == null) {
+                redactor.redact(raw.lineSequence().first())
+            } else {
+                when {
+                    breakId != null -> raw
+                    else ->
+                        listOfNotNull(
+                            module,
+                            Regex("HTTP [0-9]{3}").find(raw)?.value,
+                            Regex("[0-9]{1,6}ms").find(raw)?.value,
+                            if (level == "I")"event" else "failure",
+                        ).joinToString(" ")
+                }
+            }
+        structured?.log(level, module, breakId, clean)
         sink(clean)
         val ts = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
-        val line = "[$ts][$level] ${clean.lineSequence().firstOrNull().orEmpty()}"
+        val line = "[$ts][$level][$module] " + breakId.orEmpty() + " ${clean.lineSequence().firstOrNull().orEmpty()}"
         synchronized(lock) {
             if (ring.size >= MAX_LINES) ring.removeFirst()
             ring.addLast(line)

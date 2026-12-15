@@ -80,14 +80,14 @@ fun SectionLabel(
 
 /** Carved-stone 3D bevel card with overhead specular rim gradient. */
 @Composable
-fun StudioCard(
+fun CaveCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val rimBrush = Brush.verticalGradient(listOf(StoneSpecularRim, StoneBorderDark))
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(12.dp),
         border = BorderStroke(1.dp, rimBrush),
         colors = CardDefaults.cardColors(containerColor = BasaltSurface),
     ) {
@@ -147,22 +147,25 @@ fun StatePill(
     }
 }
 
-/** Global alert strip for >=42°C thermal warnings, low disk, or invalid keys. */
+/** Global actionable alert strip prioritized by severity (`UI-11`). */
 @Composable
 fun AlertBanner(
     alerts: List<StationAlert>,
     onInspect: () -> Unit,
+    onFix: ((StationAlert) -> Unit)? = null,
 ) {
-    val top = alerts.firstOrNull() ?: return
-    val text =
+    val top = alerts.minByOrNull { alertPriority(it) } ?: return
+    val (text, fixLabel) =
         when (top) {
-            is StationAlert.ThermalCritical -> "THERMAL CRITICAL: ${String.format(Locale.US, "%.1f", top.tempC)}°C — unplug charger now!"
-            is StationAlert.ThermalWarning -> "THERMAL WARNING: ${String.format(Locale.US, "%.1f", top.tempC)}°C — switch to slow charger"
-            is StationAlert.DiskLow -> "LOW DISK SPACE: ${top.freeMb} MB free"
-            is StationAlert.KeyInvalid -> "GEMINI KEY QUARANTINED: ${top.keyId}"
-            is StationAlert.AllProvidersExhausted -> "ALL AI PROVIDERS EXHAUSTED (${top.attempts} attempts)"
-            is StationAlert.BluetoothDisconnected -> "BT SPEAKER DISCONNECTED — voice output halted"
-            is StationAlert.SpotifyReauthRequired -> "SPOTIFY REAUTH REQUIRED — reconnect in System"
+            is StationAlert.ThermalCritical ->
+                "THERMAL CRITICAL: ${String.format(Locale.US, "%.1f", top.tempC)}°C — unplug charger now!" to "Check"
+            is StationAlert.BluetoothDisconnected -> "BT SPEAKER DISCONNECTED — voice output halted" to "BT Settings"
+            is StationAlert.SpotifyReauthRequired -> "SPOTIFY REAUTH REQUIRED — reconnect in System" to "Reconnect"
+            is StationAlert.KeyInvalid -> "GEMINI KEY QUARANTINED: ${top.keyId}" to "Verify Keys"
+            is StationAlert.AllProvidersExhausted -> "ALL AI PROVIDERS EXHAUSTED (${top.attempts} attempts)" to "Vault"
+            is StationAlert.DiskLow -> "LOW DISK SPACE: ${top.freeMb} MB free" to "Clear Cache"
+            is StationAlert.ThermalWarning ->
+                "THERMAL WARNING: ${String.format(Locale.US, "%.1f", top.tempC)}°C — switch to slow charger" to "Health"
         }
     val tint =
         if (top is StationAlert.ThermalCritical || top is StationAlert.ThermalWarning || top is StationAlert.KeyInvalid) {
@@ -180,10 +183,41 @@ fun AlertBanner(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(Icons.Default.Warning, null, tint = tint, modifier = Modifier.size(16.dp))
-            Text(text, color = tint, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                text,
+                color = tint,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                fixLabel,
+                color = tint,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                modifier =
+                    Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(tint.copy(alpha = 0.16f))
+                        .clickable { onFix?.invoke(top) ?: onInspect() }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
         }
     }
 }
+
+private fun alertPriority(alert: StationAlert): Int =
+    when (alert) {
+        is StationAlert.ThermalCritical -> 0
+        is StationAlert.BluetoothDisconnected -> 1
+        is StationAlert.SpotifyReauthRequired -> 2
+        is StationAlert.KeyInvalid -> 3
+        is StationAlert.AllProvidersExhausted -> 4
+        is StationAlert.DiskLow -> 5
+        is StationAlert.ThermalWarning -> 6
+    }
 
 /** Persistent Spotify-style Mini On-Air Bar shown on secondary tabs when running. */
 @Composable

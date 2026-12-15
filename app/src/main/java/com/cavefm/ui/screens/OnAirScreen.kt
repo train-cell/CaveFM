@@ -1,284 +1,203 @@
 package com.cavefm.ui.screens
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BluetoothAudio
 import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.cavefm.R
 import com.cavefm.domain.model.DirectorPhase
 import com.cavefm.domain.model.DjPersona
-import com.cavefm.ui.components.MeterBars
-import com.cavefm.ui.components.StatePill
-import com.cavefm.ui.components.StudioCard
+import com.cavefm.domain.model.StationSettings
+import com.cavefm.ui.components.CaveChip
 import com.cavefm.ui.formatClock
-import com.cavefm.ui.theme.AbyssVoid
-import com.cavefm.ui.theme.ArmedAmber
 import com.cavefm.ui.theme.BroadcastCrimson
-import com.cavefm.ui.theme.CavernCobalt
 import com.cavefm.ui.theme.GlacialCyan
-import com.cavefm.ui.theme.MonitoringEmerald
-import com.cavefm.ui.theme.TextMuted
-import com.cavefm.ui.theme.shiftAtmosphereTint
-import com.cavefm.ui.viewmodel.StationUiState
 import com.cavefm.ui.viewmodel.StationViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 
-/** Main On-Air console: transport header, now playing, cave-pool meter, DJ strip, deck. */
-@Composable
-fun OnAirScreen(
+@Composable internal fun stationTime(zone: String): ZonedDateTime {
+    val tz = remember(zone) { ZoneId.of(zone) }
+    var time by remember(zone) { mutableStateOf(ZonedDateTime.now(tz)) }
+    LaunchedEffect(tz) {
+        while (true) {
+            time = ZonedDateTime.now(tz)
+            delay(1000)
+        }
+    }
+    return time
+}
+
+@Composable fun OnAirScreen(
     vm: StationViewModel,
     rmsLevel: Flow<Float>,
     personas: List<DjPersona>,
-    btSpeakerName: String? = null,
-    pregenTriggerRatio: Float = 0.65f,
-    oledBurnInProtection: Boolean = true,
-    pendingShoutouts: Int = 0,
-    onOpenSpotify: () -> Unit = {},
+    btSpeakerName: String?,
+    settings: StationSettings,
+    connected: Boolean,
+    pendingShoutouts: Int,
+    onOpenSpotify: () -> Unit,
+    onSetup: () -> Unit,
+    onSelectMood: ((com.cavefm.radio.StationMoodPreset) -> Unit)? = null,
+    quietRemaining: () -> Long = { 0L },
+    pipeline: com.cavefm.radio.PipelineStepperState = com.cavefm.radio.PipelineStepperState(),
+    onStartSleepTimer: ((Int) -> Unit)? = null,
+    onStartDemo: (() -> Unit)? = null,
 ) {
-    val state by vm.state.collectAsState()
-    val level by rmsLevel.collectAsState(initial = 0f)
+    val state by vm.state.collectAsStateWithLifecycle()
+    val level by rmsLevel.collectAsStateWithLifecycle(0f)
+    val now = stationTime(settings.timezone)
+    val time = now.format(DateTimeFormatter.ofPattern("HH:mm  z", java.util.Locale.ENGLISH))
+    var console by rememberSaveable { mutableStateOf(true) }
+    var confirm by rememberSaveable { mutableStateOf(false) }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = {
+                confirm = false
+            },
+            title = { Text(stringResource(R.string.confirm_route)) },
+            text = { Text(stringResource(R.string.route_detail)) },
+            confirmButton = {
+                Button(onClick = {
+                    vm.confirmOutput()
+                    confirm = false
+                }) { Text(stringResource(R.string.resume_action)) }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text(stringResource(R.string.cancel_action)) } },
+        )
+    }
     if (state.kiosk) {
-        KioskDisplay(vm, state, level, pregenTriggerRatio, oledBurnInProtection)
+        KioskDisplay(vm, state, level, settings, now.hour, time) { confirm = true }
         return
     }
-    val aura by animateColorAsState(
-        targetValue = shiftAtmosphereTint(state.activePersona?.name),
-        animationSpec = tween(900),
-        label = "shiftAura",
-    )
-    val backdrop = Brush.verticalGradient(listOf(aura.copy(alpha = 0.55f), AbyssVoid))
+    if (settings.classic && !state.outputLost) {
+        ClassicAir(
+            vm,
+            rmsLevel,
+            personas,
+            btSpeakerName,
+            settings.stationName + " " + settings.frequency,
+            settings.formatClock.pregenTriggerRatio,
+            pendingShoutouts,
+            onOpenSpotify,
+        )
+        return
+    }
+    val track = state.currentTrack
+    var tint by remember(track?.albumArtUrl) { mutableStateOf(Color(0xFF15283A)) }
+    val sky by animateColorAsState(tint, tween(1200), label = "Album")
+    val running = state.phase != DirectorPhase.STOPPED
     Column(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .background(backdrop)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+        Modifier
+            .fillMaxSize()
+            .background(
+                Brush.linearGradient(0f to sky, .64f to Color(0xFF080D14)),
+            ).verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        TransportHeader(vm, state, btSpeakerName)
-        NowPlayingCard(state, pregenTriggerRatio, onOpenSpotify)
-        StudioCard {
-            val musicPlaying = state.currentTrack?.isPlaying == true
-            val djSpeaking = state.phase == DirectorPhase.ON_AIR || level > 0.015f
-            val armed = state.armed
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("LIVE SIGNAL", style = MaterialTheme.typography.labelLarge, color = TextMuted)
-                when {
-                    djSpeaking -> StatePill("MIC ON AIR", active = true, activeColor = BroadcastCrimson)
-                    armed != null ->
-                        StatePill("ARMED: ${armed.segmentType.name.replace('_', ' ')}", active = true, activeColor = ArmedAmber)
-                    musicPlaying -> StatePill("MUSIC LIVE", active = true, activeColor = MonitoringEmerald)
-                }
-            }
-            MeterBars(level = level, isOnAir = state.phase == DirectorPhase.ON_AIR, isMusicPlaying = musicPlaying)
-            state.lastQuote?.takeIf { it.isNotBlank() }?.let { quote ->
-                Text("\"$quote\"", fontSize = 13.sp, color = TextMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        BroadcasterStrip(vm, state, personas)
-        StudioDeck(vm, state, pendingShoutouts)
-    }
-}
-
-@Composable
-private fun TransportHeader(
-    vm: StationViewModel,
-    state: StationUiState,
-    btSpeakerName: String?,
-) {
-    val running = state.phase != DirectorPhase.STOPPED
-    val pulse = rememberInfiniteTransition(label = "beacon")
-    val beaconAlpha by pulse.animateFloat(
-        initialValue = if (state.phase == DirectorPhase.ON_AIR) 1f else 0.85f,
-        targetValue = if (state.phase == DirectorPhase.ON_AIR) 0.4f else 0.85f,
-        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
-        label = "beaconAlpha",
-    )
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text("CAVE FM 108.8", fontWeight = FontWeight.Black, fontSize = 22.sp, letterSpacing = 1.sp)
-            Text(
-                phaseLabel(state.phase),
-                fontFamily = FontFamily.Monospace,
-                color = phaseColor(state.phase).copy(alpha = beaconAlpha),
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
-            )
-        }
-        IconButtonCircle(onClick = vm::toggleKiosk) { Icon(Icons.Default.Fullscreen, "Kiosk") }
-        Button(
-            onClick = { if (running) vm.stopStation() else vm.startStation() },
-            colors = ButtonDefaults.buttonColors(containerColor = if (running) BroadcastCrimson else CavernCobalt),
-        ) { Text(if (running) "STOP" else "START") }
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = vm::toggleMute) {
-            Text(
-                if (state.muted) "AI BREAKS: MUTED" else "AI BREAKS: LIVE",
-                color = if (state.muted) ArmedAmber else MonitoringEmerald,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Icon(
-                Icons.Default.BluetoothAudio,
-                null,
-                tint = if (btSpeakerName != null) MonitoringEmerald else TextMuted,
-                modifier = Modifier.size(16.dp),
-            )
-            Text(btSpeakerName ?: "No BT", fontSize = 12.sp, color = if (btSpeakerName != null) MonitoringEmerald else TextMuted)
-        }
-    }
-}
-
-@Composable
-private fun IconButtonCircle(
-    onClick: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    Box(
-        Modifier
-            .size(40.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) { content() }
-}
-
-@Composable
-private fun NowPlayingCard(
-    state: StationUiState,
-    pregenTriggerRatio: Float,
-    onOpenSpotify: () -> Unit,
-) {
-    val track = state.currentTrack
-    StudioCard {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(
-                Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center,
+        AirContent(
+            state,
+            settings,
+            time,
+            level,
+            btSpeakerName,
+            pendingShoutouts,
+            if (track != null)rememberInterpolatedProgressMs(track)else 0L,
+            { tint = it },
+            vm::skip,
+            { confirm = true },
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = {
+                console = !console
+            }, modifier = Modifier.weight(1f)) { Text(stringResource(if (console)R.string.hide_console else R.string.console)) }
+            Button(
+                onClick = {
+                    if (running)vm.stopStation()else vm.startStation()
+                },
+                modifier =
+                    Modifier.weight(
+                        1f,
+                    ),
+                colors = ButtonDefaults.buttonColors(containerColor = if (running)BroadcastCrimson else GlacialCyan),
             ) {
-                if (!track?.albumArtUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = track?.albumArtUrl,
-                        contentDescription = track?.name,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                } else {
-                    Icon(Icons.Default.MusicNote, null, tint = TextMuted)
-                }
+                Text(stringResource(if (running)R.string.stop_radio else R.string.start_radio))
             }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    track?.name ?: "Waiting for Spotify playback…",
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    track?.artist ?: "Start any track or pick a playlist",
-                    color = TextMuted,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            IconButton(onClick = vm::toggleKiosk) { Icon(Icons.Default.Fullscreen, "Kiosk") }
+        }
+        if (console) {
+            BroadcasterStrip(vm, state, personas)
+            StudioDeck(vm, state, pendingShoutouts)
+            if (running) PipelineStepperCard(pipeline)
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CaveChip(
+                stringResource(if (state.muted)R.string.voice_unmute else R.string.voice_mute),
+                state.muted,
+                vm::toggleMute,
+            )
+            if (track ==
+                null
+            ) {
+                CaveChip(
+                    stringResource(R.string.open_spotify),
+                    false,
+                    onOpenSpotify,
                 )
             }
-        }
-        if (track == null) {
-            TextButton(onClick = onOpenSpotify) { Text("Open Spotify") }
-        }
-        if (track != null && track.durationMs > 0) {
-            val liveProgressMs = rememberInterpolatedProgressMs(track)
-            val fraction = (liveProgressMs.toFloat() / track.durationMs).coerceIn(0f, 1f)
-            val trigger = pregenTriggerRatio.coerceIn(0.05f, 0.95f)
-            Box(Modifier.fillMaxWidth().height(12.dp)) {
-                LinearProgressIndicator(
-                    progress = { fraction },
-                    modifier = Modifier.fillMaxWidth().height(6.dp).align(Alignment.CenterStart),
-                    color = GlacialCyan,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                )
-                Box(Modifier.fillMaxWidth(trigger).height(12.dp).align(Alignment.CenterStart), contentAlignment = Alignment.CenterEnd) {
-                    Box(Modifier.width(2.dp).height(12.dp).background(if (fraction >= trigger) MonitoringEmerald else ArmedAmber))
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(formatClock(liveProgressMs), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = TextMuted)
-                Text("PRE-GEN ${(trigger * 100).toInt()}%", fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = GlacialCyan)
-                Text(formatClock(track.durationMs), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = TextMuted)
-            }
-        }
-        state.nextTrack?.let {
-            Text("UP NEXT: ${it.displayName}", fontSize = 12.sp, color = TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
+            if (!connected)CaveChip("Spotify · System", false, onSetup)
+            CaveChip(stringResource(R.string.night_dim), settings.nightDim) { vm.night(!settings.nightDim) }
+            CaveChip(stringResource(R.string.classic), false) { vm.classic(true) }
+            onStartDemo?.let { CaveChip("60s Demo", settings.musicSource == "DEMO", it) }
+            onStartSleepTimer?.let { sleep ->
+                val left = quietRemaining()
+                if (left > 0)CaveChip("Quiet · " + formatClock(left * 1000) + " ×", true) { sleep(0) }
 
-/** Smooth 250 ms client-side progress interpolation between 4 s Spotify polls. */
-@Composable
-internal fun rememberInterpolatedProgressMs(track: com.cavefm.domain.model.TrackInfo): Long {
-    var progress by remember(track.id, track.progressMs) { mutableLongStateOf(track.progressMs) }
-    LaunchedEffect(track.id, track.progressMs, track.isPlaying) {
-        progress = track.progressMs
-        if (!track.isPlaying) return@LaunchedEffect
-        while (progress < track.durationMs) {
-            delay(250L)
-            progress = (progress + 250L).coerceAtMost(track.durationMs)
+                listOf(15, 30, 60).forEach { m -> CaveChip("${m}m Quiet", false) { sleep(m) } }
+            }
+        }
+        onSelectMood?.let { pickMood ->
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.cavefm.radio.StationMoodPreset.entries.forEach { preset ->
+                    CaveChip(preset.title, settings.activeMoodPreset == preset.name) { pickMood(preset) }
+                }
+            }
         }
     }
-    return progress
 }

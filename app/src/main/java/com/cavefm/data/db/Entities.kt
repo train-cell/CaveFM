@@ -23,6 +23,11 @@ data class BroadcastLogEntity(
     val dspMs: Long,
     val durationSec: Float,
     val audioFilePath: String?,
+    val breakId: String? = null,
+    val peakDb: Float? = null,
+    val lufs: Float? = null,
+    val underruns: Int? = null,
+    val savedPath: String? = null,
 )
 
 @Entity(tableName = "key_metrics", primaryKeys = ["keyId", "modelName"])
@@ -64,6 +69,10 @@ data class ShoutoutEntity(
     val message: String,
     val requestedTrackUri: String?,
     val consumed: Boolean = false,
+    val expiresMs: Long? = null,
+    val priority: Long? = null,
+    val failure: String? = null,
+    val recording: String? = null,
 )
 
 @Entity(tableName = "used_headlines")

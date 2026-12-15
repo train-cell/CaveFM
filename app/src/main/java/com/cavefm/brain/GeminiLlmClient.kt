@@ -55,6 +55,14 @@ class GeminiLlmClient(
         model: String,
         systemInstruction: String,
         userPrompt: String,
+    ): String = generateWithAudio(apiKey, model, systemInstruction, userPrompt, null)
+
+    suspend fun generateWithAudio(
+        apiKey: String,
+        model: String,
+        systemInstruction: String,
+        userPrompt: String,
+        wav: ByteArray?,
     ): String =
         withContext(Dispatchers.IO) {
             val isGemma = model.lowercase().startsWith("gemma-")
@@ -69,7 +77,22 @@ class GeminiLlmClient(
                     putJsonArray("contents") {
                         addJsonObject {
                             put("role", "user")
-                            putJsonArray("parts") { addJsonObject { put("text", effectiveUserPrompt) } }
+                            putJsonArray("parts") {
+                                addJsonObject { put("text", effectiveUserPrompt) }
+                                if (wav != null) {
+                                    addJsonObject {
+                                        putJsonObject("inlineData") {
+                                            put("mimeType", "audio/wav")
+                                            put(
+                                                "data",
+                                                java.util.Base64
+                                                    .getEncoder()
+                                                    .encodeToString(wav),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                     if (!isGemma && systemInstruction.isNotBlank()) {

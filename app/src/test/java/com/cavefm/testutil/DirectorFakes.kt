@@ -109,11 +109,21 @@ class FakeShoutoutSource : ShoutoutSource {
     val pending = mutableListOf<ShoutoutItem>()
     val consumed = mutableListOf<Long>()
     val inserted = mutableListOf<ShoutoutItem>()
+    val undone = mutableListOf<Long>()
+    private var nextId = 1L
 
     override suspend fun pending() = pending.toList()
 
-    override suspend fun insert(item: ShoutoutItem) {
+    override suspend fun insert(item: ShoutoutItem): Long {
         inserted.add(item)
+        val id = nextId++
+        pending.add(item.copy(id = id))
+        return id
+    }
+
+    override suspend fun undo(id: Long) {
+        undone.add(id)
+        pending.removeAll { it.id == id }
     }
 
     override suspend fun consume(id: Long) {

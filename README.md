@@ -2,8 +2,8 @@
 
 # 📻 CaveFM — 108.8 Underground
 
-**24/7 Autonomous Underground AI Radio Station — 100% Self-Contained Native Android App**
-*Kotlin · Jetpack Compose · Material 3 · Pure-Kotlin Broadcast DSP · Gemini LLM & Native Audio TTS · Spotify PKCE*
+**Autonomous Local AI Radio Console — Native Android App**
+*Kotlin · Jetpack Compose Material 3 · Pure-Kotlin Broadcast DSP · Pluggable Music & AI Sources*
 
 [![CI](https://github.com/train-cell/CaveFM/actions/workflows/ci.yml/badge.svg)](https://github.com/train-cell/CaveFM/actions/workflows/ci.yml)
 [![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
@@ -15,125 +15,81 @@
 
 ---
 
-> **Works on ANY Android 8.0+ (API 26+) device** — Pixel, Samsung, Xiaomi, OnePlus, Motorola, or any spare phone/tablet sitting in a drawer. Turn it into an always-on, zero-server home AI radio station paired to your Bluetooth speaker. *(Reference 24/7 soak-test device: Samsung Galaxy S22, Android 16.)*
->
-> **Disclaimer:** *CaveFM is an independent open-source project licensed under MIT. It is not affiliated with, endorsed by, or sponsored by Spotify, Google, Samsung, Amazon, or Rockstar Games. All trademarks belong to their respective owners.*
->
-> **Personal Use Notice:** CaveFM is strictly designed for **personal, local, in-home playback** on your own speaker. Do **not** rebroadcast Spotify audio publicly, over FM transmitters, or on internet streams.
+> **Personal Use & Trademark Notice:** *CaveFM is an independent open-source MIT project not affiliated with, endorsed by, or sponsored by Spotify, Google, Samsung, Amazon, or Rockstar Games. Strictly intended for personal, local, in-home playback on your own speaker — do not publicly rebroadcast third-party music streams.*
 
 ---
 
-## ✨ Why CaveFM?
+## 🎯 Requirements Matrix (Start Offline in 60 Seconds)
 
-Most "AI radio" experiments require a desktop server, Python scripts, FFmpeg, Icecast, or brittle webhooks. **CaveFM packs the entire broadcast studio into one native Android APK** with zero external binaries, zero desktop hosts, and zero inbound network ports.
-
-- **Works Screen-Off 24/7:** Runs as a `mediaPlayback` Foreground Service with `PARTIAL_WAKE_LOCK`, `ACTION_AUDIO_BECOMING_NOISY` Bluetooth guard, and optional auto-start on boot.
-- **Zero Dead Air Look-Ahead Engine:** Tracks Spotify playback progress, triggers pre-generation at `65%` (configurable `50–85%`), masters voice breaks into `cacheDir/breaks/`, and fires seamlessly on track transitions — falling back to pre-rendered offline clips if Wi-Fi drops or quotas exhaust.
-- **Pure-Kotlin Broadcast Studio DSP:** Real-time RBJ Biquad EQ, broadcast compressor, soft clipper, `-1.5 dBFS` brickwall limiter, 6 studio FX presets (`FM_BROADCAST`, `PIRATE_GRITTY`, `LATE_NIGHT_INTIMATE`, `CLEAN_STUDIO`, `STINGER_CAVE_FX`, `TELEPHONE_CALLER`), sidechain bed ducking, and procedural SFX synthesis (`static_click`, `tuning_sweep`, `sub_drop`).
-- **BYOK Gemini LLM + Native Audio TTS:** Auto-discovers available free Google Gemini & Gemma models, supports multi-key rotation & instant failover without ping-pong loops, uses structured `speechMetadata` on Gemini 3.8 TTS so prompts are never read aloud, and supports 1-speaker & 2-speaker (`DJ` + `CALLER`) skits.
-- **Customizable AI Personas & Live System Prompts:** Edit a global **Live AI System Prompt** for the whole station plus per-DJ **System Prompts**, **Voice Director's Notes**, shifts, voices, FX presets, and language (`EL`, `EN`, `BILINGUAL`).
-- **Native Spotify OAuth2 PKCE (`S256`):** 1-tap **Connect (App)** native handoff directly to the installed Spotify app (plus Browser fallback), 2026-compliant Spotify Web API client, **Playlists + ♥ Liked Songs** with HTTPS cover art via Coil 3 OkHttp, shift playlist auto-switching, and live track dedications.
-- **Security by Default:** Android Keystore `AES-256-GCM` credential vault, header-only `x-goog-api-key` auth, `allowBackup="false"`, `usesCleartextTraffic="false"`, zero secrets in exports, and secret-redacting live **Debug Logs** & Prometheus diagnostics.
+| Mode | Account Needed | Internet Needed | What Works Out of the Box |
+|---|---|---|---|
+| **1. 60-Second Instant Demo** | None | None | Offline procedural synth loop + 3 original station signatures + full On Air / Kiosk transition preview. |
+| **2. Local Offline Broadcast** | None | None (Airplane Mode) | Local SAF audio folder (`MP3`/`FLAC`/`OGG`/`WAV`) + pre-rendered offline clips + local Room telemetry & Hall of Fame. |
+| **3. Local LAN AI (Opt-In)** | None | LAN Wi-Fi only | OpenAI-compatible `/v1/chat/completions` & `/v1/audio/speech` on your home server, optional cloud failover. |
+| **4. Cloud BYOK + Spotify** | Google AI Studio + Spotify Premium | Internet | Live Gemini/Gemma scripts & Native Audio TTS + Spotify PKCE (`S256`) Playlists, Liked Songs & Dedications. |
 
 ---
 
-## 🏗️ Architecture
+## ✨ Key Capabilities
 
-```text
-Any Android 8.0+ Phone / Tablet (Standalone 24/7 Host)
-├── Spotify Android App (Personal Music Feed)
-├── Android OS Audio Mixer (AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK -> smooth talkover ducking)
-└── CaveFM Native APK (com.cavefm)
-    ├── Jetpack Compose M3 Studio Console + AMOLED Burn-In-Protected Kiosk Mode
-    ├── 24/7 ForegroundService (mediaPlayback + PARTIAL_WAKE_LOCK + Becoming-Noisy guard)
-    ├── Look-Ahead RadioDirector (Format Clock + 65% Pre-Gen + Offline Fallback Safety)
-    ├── BYOK GeminiRouter (Auto-Discovered Free Gemini/Gemma Cascade + Multi-Key Failover)
-    ├── Gemini Native Audio TTS (Structured speechMetadata, Zero Prompt-Leak, 1 & 2 Speaker)
-    ├── Pure-Kotlin Broadcast DSP (RBJ Biquads, Compressor, Soft Clipper, -1.5 dBFS Limiter, SFX)
-    ├── Spotify OAuth2 PKCE (Native In-App SSO + Browser Fallback, 2026 Playlists & Liked Songs)
-    ├── Live ContextEngine (Timezone Clock, Open-Meteo Weather, Deduped RSS Headlines)
-    ├── TelemetryCollector + 42°C Thermal Hysteresis Probe + Redacted Prometheus/JSON Export
-    └── Room SQLite WAL (6 Tables, 30-Day Pruning) + AndroidKeyStore AES-256-GCM Vault
-```
+- **Try Before Configuring (`OnboardingWizard` + `DemoMusicSource`):** Launch the **60s Offline Demo** directly from first run or On Air with zero keys, zero accounts, and zero network traffic.
+- **Pluggable Music Sources with Metadata Privacy Gate:** Choose between **Local SAF Folder**, **MediaSession** (opt-in `<50ms` track sensing for YouTube Music / Apple Music / Poweramp / Tidal), **Spotify PKCE**, **ICY Web Streams**, or **Demo**. Disable *"Share track metadata with AI"* to guarantee local track titles never enter external prompts.
+- **Hardened Look-Ahead Broadcast Engine:** `breakId`-fenced render & playback separation, transactional Room commit + shoutout consume ONLY after confirmed playback success, Bluetooth output-loss voice freeze (`ACTION_AUDIO_BECOMING_NOISY`), and `LivePlaybackPriorityGate` so auditions never talk over live voice.
+- **Pure-Kotlin Broadcast DSP v2:** Zero-allocation in-place EQ/compressor/limiter (`-1.5 dBFS` ceiling), dynamic `5.5–8 kHz` de-esser, `48 kHz` stereo upmix with `12 ms` Haas night ambience, 3 procedural musical talkover beds, per-DJ shift signatures, and true split-channel `CALLER_BIT` telephone filtering.
+- **DJ Memory & Studio Producer Tools:** 24-hour Shift Map with gap/overlap detection, deterministic **Next-Hour Rehearsal Simulator** (0 API calls), A/B audition with dry-PCM reuse, 3-tier DJ memory + motif cooldown + TTS-only pronunciation dictionary, 30-min voice-seconds budget, 5 atomic **Mood Presets** with Undo, Sleep Timer / Quiet Hours / 08:30 Morning Drop, and 4 community `station-packs/` (Athens, London, NYC, Berlin).
+- **Home-Lab Observability & Opt-In Bridges (ALL OFF by Default):**
+  - 3-Tab **System Cockpit** (`Health` · `Vault` · `Tuning`), gap-aware 24h/7d sparklines, Liveness vs Readiness matrix, interactive **Station Doctor**, overnight shift report, and local Weekly Wrapped.
+  - **Opt-In LAN Prometheus (`:10880`)** with Bearer auth + ready-to-import `deploy/grafana/cavefm-dashboard.json`.
+  - **Opt-In Outbound 5m Webhook** (no inbound ports required).
+  - **Opt-In LAN Couch Remote (`:10881`)** with revocable QR pairing tokens, payload/rate limits & consent-gated 5–10s Voice Call-Ins.
+  - **Opt-In Local Automation Intents** (`com.cavefm.ACTION_*`), Quick Settings Tile & Home-Screen Widget.
+
+To disable any opt-in integration, toggle its chip OFF in **System → Tuning → Home-Lab Opt-In Integrations**; LAN sockets close immediately and tokens can be revoked/cleared in **System → Vault**.
 
 ---
 
-## 📱 Five Studio Screens + Full-Screen Kiosk
+## 🏗️ Architecture & Verification Evidence
 
-| Screen | What You Can Do |
-|---|---|
-| **On Air + Kiosk** | Transport (`START`/`STOP`), mirrored cave-pool **Live Signal** reactive to both DJ mic & Spotify music, 250 ms smooth progress bar with 65% pre-gen tick, DJ override strip, instant Studio Deck (`Force Break`, `Stinger`, `Skit`), 240-char Listener Shoutouts, and AMOLED Kiosk Mode (single-line pulsing phase pill, 180 dp cover art, ±6 dp burn-in drift). |
-| **Playlists** | Browse all Spotify playlists + **♥ Liked Songs** with HTTPS artwork, 1-tap playback, assign playlists to DJ shifts, and search tracks to queue & dedicate on air. |
-| **Studio** | Full broadcaster CRUD (`+ New DJ`), editable **DJ System Prompt** & **Voice Director's Note**, 1-tap live **Test Voice** audition, and in-app **Asset Factory** (3 procedural SFX, 15 stingers, 10 non-commercial satirical parody skits, 10 offline fallbacks). |
-| **Logs** | Filterable Room-backed broadcast transcripts with split LLM/TTS/DSP latencies & cached WAV replay, plus live redacted **Debug Logs** ring buffer and 1-tap share. |
-| **System** | Device battery/thermal monitor (`42°C` warning / `45°C` critical), Zero-Dead-Air SLA %, latency percentiles, Keystore BYOK vault, live key verifier, global **Live AI System Prompt**, Format Clock & model cascade editor, zero-secret JSON export/import, and Prometheus diagnostics. |
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/adr/](docs/adr/) for module boundaries and design decisions.
 
-### Default Broadcaster Roster (100% Editable)
+### Verified in Automated JVM/Robolectric Suite (`./scripts/verify_all.sh`)
+- `ktlintCheck`: 0 violations.
+- `testDebugUnitTest`: **188 automated tests** (0 failures, 0 skipped) covering DSP math & true peak/LUFS metering, MockWebServer HTTP/PKCE/LAN-AI/webhook wire tests, Room `v1 -> v2` migration from real exported schemas, break-delivery failure/cancellation scenarios (`01`–`08`), Compose semantics callback parity across screens, and 6-group JVM visual renders (`360×800`, `844×390`, `600×960`, font scales `1.0–2.0`).
+- `lintDebug`: 0 errors.
+- `assembleDebug` + minified R8 `assembleRelease` build cleanly.
+- Modular `<300 LOC` file cap and secret/endpoint/trademark hygiene scans pass.
 
-| DJ | Shift | Voice | FX Preset | Vibe |
-|---|---|---|---|---|
-| **Static** (*Ο Κυνικός*) | `07:00–15:00` | `Charon` | `FM_BROADCAST` | Razor-sharp morning/daytime deadpan cynic |
-| **Vex** (*The Hype Man*) | `15:00–23:00` | `Puck` | `PIRATE_GRITTY` | High-voltage afternoon & prime-time pirate energy |
-| **Echo** (*The Night Watcher*) | `23:00–07:00` | `Enceladus` | `LATE_NIGHT_INTIMATE` | Velvet late-night atmospheric storyteller |
+### Physical Device Observations
+- Baseline v1.0.0 completed an 8h12m screen-off soak on a reference Galaxy S22 (Android 16) with `0 crashes`, `19.8°C–23.9°C`, and `167 MB PSS`. Hardware verification of v2.0 Bluetooth routing, live 24h soak, and 3 m Kiosk legibility should be repeated on your target Android device before unattended 24/7 operation.
 
 ---
 
-## 🚀 Quick Start (5 Minutes)
+## 🚀 Build & Run
 
-### 1. Build & Install on Any Android 8.0+ Device
 Requires **JDK 17+** and **Android SDK Command-Line Tools** (`compileSdk = 35`, `minSdk = 26`).
 
 ```bash
-# Run full verification gate (ktlint, Skeptical TDD suite, Android Lint, APK build, security & LOC scans)
+# 1. Run full local verification gate (same script used by GitHub Actions CI)
 ./scripts/verify_all.sh
 
-# Install onto any USB-connected Android device (enable USB Debugging first)
+# 2. Install debug APK onto a USB-connected Android device
 ./deploy/install_android.sh
 ```
 
-### 2. Connect Your BYOK Credentials (In-App, Encrypted with Android Keystore)
-1. **Google Gemini API (BYOK):**
-   - Create an API key in [Google AI Studio](https://aistudio.google.com/).
-   - Add your key (plus optional backup key for seamless rotation) in **System → Encrypted Credentials** and tap **Verify Keys Now** to auto-discover available free Gemini & Gemma models.
-2. **Spotify (Personal Premium, PKCE — Zero Client Secret):**
-   - Create an app in the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) with **Web API** enabled.
-   - Add Redirect URI: `cavefm://spotify-callback` (and add your Spotify account email under **User Management** while in Development Mode).
-   - Paste only your **Client ID** in **System → Encrypted Credentials** and tap **Connect (App)** *(authorizes directly via the installed Spotify app, or use **Browser** as fallback)*.
-
-### 3. Build Studio Assets & Go Live
-- Open **Studio → Build Missing** to render the local offline jingles, parody skits, and fallback clips once.
-- Open **Playlists** to assign playlists to shifts or launch playback.
-- Pair your Bluetooth speaker, open **On Air**, tap **START**, and lock the screen!
-
----
-
-## 🔋 Optional: Dedicated 24/7 Android Appliance Setup
-
-Repurposing a spare phone to run CaveFM 24/7? Connect via USB once and run:
+### Dedicated Appliance Hardening (Optional)
+Preview changes safely with `--dry-run` and back up your device defaults first:
 
 ```bash
-./deploy/android_preflight_check.sh   # Audit battery, thermal, Doze & Bluetooth A2DP
-./deploy/configure_android_24x7.sh    # Apply 24/7 battery cap, OLED protection, silent chimes & Doze whitelist
-./deploy/android_logcat.sh            # Stream redacted CaveFM logs
+./deploy/configure_android_24x7.sh --dry-run
+./deploy/configure_android_24x7.sh --device <serial> --backup device_backup.txt
+# Roll back anytime:
+./deploy/configure_android_24x7.sh --device <serial> --restore device_backup.txt
+# Record a session-stamped soak CSV:
+./scripts/soak_monitor.sh --device <serial>
 ```
-
-**Recommended hardware habits (all Android OEMs):**
-1. **Battery Protection:** Cap charging at **80%** (Samsung *Maximum Battery Protection*, Pixel *Charging Optimization*, or LineageOS/OEM limit) and power via a cool **5W–10W slow charger**.
-2. **Unrestricted Background:** Set both **CaveFM** and **Spotify** to **Battery → Unrestricted** (disable OEM deep-sleep killers).
-3. **Screen Off:** Outside Kiosk Mode, lock the screen — `CaveFmService` runs continuously in the background while keeping OLED & thermal load minimal.
 
 ---
 
-## 🧪 Verification & Quality Gates
+## 📄 License & Contributing
 
-Every PR and release is checked locally and in [GitHub Actions CI](.github/workflows/ci.yml):
-- `ktlintCheck` — 0 formatting violations
-- `testDebugUnitTest` — **100+ Skeptical TDD unit & integration tests** (real DSP math, MockWebServer HTTP/PKCE/failover wire tests, Room SQLite WAL, coroutine cancellation invariants)
-- `lintDebug` — 0 lint errors
-- Security, Spotify 2026 endpoint compliance, ToS, trademark, and strict `< 300 LOC` modular file cap scans
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md) for engineering standards and vulnerability reporting.
-
-## 📄 License
-
-MIT License — see [LICENSE](LICENSE).
+MIT License — see [LICENSE](LICENSE), [CONTRIBUTING.md](CONTRIBUTING.md), [CHANGELOG.md](CHANGELOG.md), and [SECURITY.md](SECURITY.md).

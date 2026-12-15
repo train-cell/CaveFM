@@ -31,9 +31,55 @@ class CaveFmDatabaseTest {
     private fun fileDb(name: String): CaveFmDatabase =
         Room
             .databaseBuilder(context(), CaveFmDatabase::class.java, name)
+            .addMigrations(CaveFmDatabase.UPGRADE_1_2)
             .setJournalMode(androidx.room.RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
             .allowMainThreadQueries()
             .build()
+
+    @Test
+    fun upgradeFromReleasedSchemaKeepsQueueAndAllowsNewWrites() =
+        runTest {
+            val name = "upgrade.db"
+            context().deleteDatabase(name)
+            val schema = java.io.File("schemas/com.cavefm.data.db.CaveFmDatabase/1.json")
+            val tables =
+                org.json
+                    .JSONObject(schema.readText())
+                    .getJSONObject("database")
+                    .getJSONArray("entities")
+            context().openOrCreateDatabase(name, 0, null).use { sql ->
+                repeat(tables.length()) {
+                    val table = tables.getJSONObject(it)
+                    sql.execSQL(table.getString("createSql").replace("\${TABLE_NAME}", table.getString("tableName")))
+                }
+                sql.execSQL("INSERT INTO shoutout_queue VALUES (8, 999, 'N', 'Hello', NULL, 0)")
+                sql.version = 1
+            }
+            val db = fileDb(name)
+            try {
+                assertEquals(
+                    "Hello",
+                    db
+                        .shoutoutDao()
+                        .observePending()
+                        .first()
+                        .single()
+                        .message,
+                )
+                db.ledger().write(BreakEvent("test", 11, "planned", true, "TRACK_BRIDGE"))
+                assertEquals(
+                    "planned",
+                    db
+                        .ledger()
+                        .events(0)
+                        .first()
+                        .single()
+                        .status,
+                )
+            } finally {
+                db.close()
+            }
+        }
 
     @Test
     fun walJournalModeIsActiveOnFileDatabase() {

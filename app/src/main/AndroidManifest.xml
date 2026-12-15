@@ -62,6 +62,16 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+        <service
+            android:name=".music.CaveFmMediaListener"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name=".service.BootReceiver"
             android:enabled="true"
@@ -70,6 +80,50 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name=".features.CaveFmAutomationReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.cavefm.ACTION_START" />
+                <action android:name="com.cavefm.ACTION_STOP" />
+                <action android:name="com.cavefm.ACTION_TRIGGER_BREAK" />
+                <action android:name="com.cavefm.ACTION_SHOUTOUT" />
+                <action android:name="com.cavefm.ACTION_SET_MOOD" />
+            </intent-filter>
+        </receiver>
+
+        <service
+            android:name=".features.CaveFmTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_station"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name=".features.CaveFmWidgetProvider"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/cavefm_widget_info" />
+        </receiver>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 
 </manifest>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Cave FM</string>
+    <string name="station_frequency">108.8 Underground</string>
+    <string name="notification_channel_name">Cave FM Ραδιόφωνο</string>
+    <string name="notification_channel_description">24/7 αυτόνομος underground AI ραδιοφωνικός σταθμός</string>
+    <string name="notification_action_force_break">Παρέμβαση</string>
+    <string name="notification_action_mute">Σίγαση AI</string>
+    <string name="notification_action_stop">Διακοπή</string>
+</resources>

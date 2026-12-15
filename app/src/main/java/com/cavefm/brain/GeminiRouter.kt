@@ -22,20 +22,14 @@ class AllProvidersExhaustedException(
     val attempts: Int,
 ) : RuntimeException("All Gemini providers exhausted after $attempts attempts")
 
-/**
- * BYOK key pool + model fallback cascade with a per-(key, model) cooldown
- * matrix and DST-safe America/Los_Angeles midnight reset for daily quotas.
- *
- * Selection is model-first round-robin: the highest-priority model is kept
- * hot for voice/script quality, and only when every key for that model is
- * cooled/quarantined does the cascade drop to the next model.
- */
+/** BYOK key pool + model fallback cascade with DST-safe Pacific midnight quota reset. */
 class GeminiRouter(
     private val keys: List<KeySlot>,
     private val llmModels: List<String>,
     private val ttsModels: List<String>,
     private val clock: TimeProvider,
     private val pacificZone: ZoneId = PACIFIC,
+    private val observer: com.cavefm.telemetry.ProviderObserver? = null,
 ) {
     private val lock = Any()
     private val pairCooldown = mutableMapOf<Pair<String, String>, Long>()
@@ -59,6 +53,17 @@ class GeminiRouter(
 
     val alerts: MutableList<StationAlertEvent> = CopyOnWriteArrayList()
 
+    fun available() =
+        synchronized(lock) {
+            val now = clock.epochMillis()
+            listOf(llmModels, ttsModels).all { pool ->
+                pool.any { model ->
+                    !isModelDisabled(model, now) &&
+                        keys.any { isKeyUsable(it, model, now) }
+                }
+            }
+        }
+
     fun selectLlm(
         excludeModels: Set<String> = emptySet(),
         excludePairs: Set<Pair<String, String>> = emptySet(),
@@ -77,7 +82,7 @@ class GeminiRouter(
         synchronized(lock) {
             val now = clock.epochMillis()
             var attempts = 0
-            for (model in models) {
+            for (model in observer?.order(models, excludeModels) ?: models) {
                 if (model in excludeModels) continue
                 if ((modelDisabledUntil[model] ?: 0L) > now) continue
                 val available = keys.filter { isKeyUsable(it, model, now) && (it.keyId to model) !in excludePairs }
@@ -100,17 +105,16 @@ class GeminiRouter(
     fun recordSuccess(
         keyId: String,
         model: String,
+        latencyMs: Long? = null,
     ) = synchronized(lock) {
+        observer?.accept(clock.epochMillis(), keyId, model, 200, latencyMs, model in ttsModels)
         pairCooldown.remove(keyId to model)
         val m = metricsFor(keyId, model)
         m.successCount++
         m.lastUsedEpochMs = clock.epochMillis()
     }
 
-    /**
-     * Deterministic HTTP error classification. Returns the cooldown applied
-     * (or disable/quarantine window).
-     */
+    /** Deterministic HTTP error classification. Returns cooldown duration applied. */
     fun recordError(
         keyId: String,
         model: String,
@@ -121,6 +125,7 @@ class GeminiRouter(
             val now = clock.epochMillis()
             val m = metricsFor(keyId, model)
             m.lastUsedEpochMs = now
+            observer?.accept(now, keyId, model, httpCode, null, model in ttsModels)
             when {
                 httpCode == 429 && isDailyQuota(body) -> {
                     m.error429Rpd++
@@ -138,7 +143,7 @@ class GeminiRouter(
                     pairCooldown[keyId to model] = now + SERVER_COOLDOWN_MS
                     SERVER_COOLDOWN_MS
                 }
-                (httpCode == 404 || httpCode == 400) && isModelMissing(body) -> {
+                httpCode == 404 || (httpCode == 400 && isModelMissing(body)) -> {
                     m.errorOther++
                     modelDisabledUntil[model] = now + MODEL_DISABLE_MS
                     MODEL_DISABLE_MS
@@ -163,6 +168,7 @@ class GeminiRouter(
     ): Long =
         synchronized(lock) {
             val now = clock.epochMillis()
+            observer?.accept(now, keyId, model, 0, null, model in ttsModels)
             val m = metricsFor(keyId, model)
             m.errorOther++
             m.lastUsedEpochMs = now
@@ -211,6 +217,45 @@ class GeminiRouter(
         keyId: String,
         now: Long = clock.epochMillis(),
     ): Boolean = synchronized(lock) { (keyQuarantine[keyId] ?: 0L) > now }
+
+    fun exportState(): RouterSnapshot =
+        synchronized(lock) {
+            val now = clock.epochMillis()
+            RouterSnapshot(
+                pairCooldowns = pairCooldown.filterValues { it > now }.mapKeys { "${it.key.first}|${it.key.second}" },
+                keyQuarantines = keyQuarantine.filterValues { it > now },
+                modelDisables = modelDisabledUntil.filterValues { it > now },
+            )
+        }
+
+    fun restoreState(snapshot: RouterSnapshot) =
+        synchronized(lock) {
+            val now = clock.epochMillis()
+            val validKeys = keys.map { it.keyId }.toSet()
+            snapshot.pairCooldowns.forEach { (k, until) ->
+                val parts = k.split('|', limit = 2)
+                if (parts.size == 2 && until > now && parts[0] in validKeys) {
+                    pairCooldown[parts[0] to parts[1]] = until
+                }
+            }
+            snapshot.keyQuarantines.forEach { (k, until) -> if (until > now && k in validKeys) keyQuarantine[k] = until }
+            snapshot.modelDisables.forEach { (m, until) -> if (until > now) modelDisabledUntil[m] = until }
+        }
+
+    fun restoreMetrics(saved: List<com.cavefm.domain.model.KeyModelMetrics>) =
+        synchronized(lock) {
+            val now = clock.epochMillis()
+            val validKeys = keys.map { it.keyId }.toSet()
+            saved.filter { it.keyId in validKeys }.forEach { m ->
+                val pm = metricsFor(m.keyId, m.modelName)
+                pm.successCount = m.successCount
+                pm.error429Rpm = m.error429Rpm
+                pm.error429Rpd = m.error429Rpd
+                pm.errorOther = m.errorOther
+                pm.lastUsedEpochMs = m.lastUsedEpochMs
+                if (m.cooldownUntilEpochMs > now) pairCooldown[m.keyId to m.modelName] = m.cooldownUntilEpochMs
+            }
+        }
 
     /** Next 00:05 America/Los_Angeles strictly after [nowEpochMs], DST-safe. */
     private fun nextPacificMidnightPlus5(nowEpochMs: Long): Long {

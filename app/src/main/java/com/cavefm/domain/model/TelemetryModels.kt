@@ -45,6 +45,10 @@ data class TelemetrySnapshot(
     val totalPregen: LatencyStats = LatencyStats(),
     val spotifyPoll: LatencyStats = LatencyStats(),
     val breaksAiredByType: Map<String, Int> = emptyMap(),
+    val peakDb: Float? = null,
+    val lufs: Float? = null,
+    val underruns: Int? = null,
+    val failures: Map<String, Int> = emptyMap(),
     val pregenHits: Int = 0,
     val pregenMissedDeadlines: Int = 0,
     val offlineFallbacks: Int = 0,
@@ -52,11 +56,11 @@ data class TelemetrySnapshot(
     val keyMetrics: List<KeyModelMetrics> = emptyList(),
     val device: DeviceHealth = DeviceHealth(),
 ) {
-    /** Zero-Dead-Air SLA: armed-before-transition hits over total attempts. */
+    /** Pre-generation readiness. NaN denotes an empty observation window. */
     val preGenSlaPercent: Float
         get() {
             val total = pregenHits + pregenMissedDeadlines
-            return if (total == 0) 100f else pregenHits * 100f / total
+            return if (total == 0) Float.NaN else pregenHits * 100f / total
         }
 }
 

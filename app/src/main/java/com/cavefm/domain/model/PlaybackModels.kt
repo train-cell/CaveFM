@@ -9,6 +9,7 @@ data class TrackInfo(
     val durationMs: Long = 0,
     val progressMs: Long = 0,
     val isPlaying: Boolean = false,
+    val contextUri: String? = null,
 ) {
     val progressRatio: Float
         get() = if (durationMs <= 0) 0f else (progressMs.toFloat() / durationMs).coerceIn(0f, 1f)
@@ -32,6 +33,8 @@ enum class DirectorPhase { STOPPED, MONITORING, PRE_GENERATING, ARMED, ON_AIR }
 /** A pre-generated break armed and waiting for the next track transition. */
 data class ArmedBreak(
     val armedForTrackId: String,
+    val breakId: String = "",
+    val targetUri: String? = null,
     val segmentType: SegmentType,
     val filePath: String,
     val transcript: String,

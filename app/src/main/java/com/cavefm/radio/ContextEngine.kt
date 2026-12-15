@@ -15,8 +15,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
-import org.xmlpull.v1.XmlPullParser
-import org.xmlpull.v1.XmlPullParserFactory
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -66,13 +64,19 @@ class ContextEngine(
                             val root = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
                             val cur = root["current"]?.jsonObject
                             val temp = cur?.get("temperature_2m")?.jsonPrimitive?.contentOrNull ?: "?"
+                            val feels = cur?.get("apparent_temperature")?.jsonPrimitive?.contentOrNull
+                            val wind = cur?.get("wind_speed_10m")?.jsonPrimitive?.contentOrNull
                             val code =
                                 cur
                                     ?.get("weather_code")
                                     ?.jsonPrimitive
                                     ?.contentOrNull
                                     ?.toIntOrNull() ?: 0
-                            "$temp°C ${wmoLabel(code, s.language)}"
+                            buildString {
+                                append("$temp°C ${wmoLabel(code, s.language)}")
+                                if (!feels.isNullOrBlank()) append(" (feels $feels°C)")
+                                if (!wind.isNullOrBlank()) append(", wind ${wind}km/h")
+                            }
                         }
                 }.getOrNull()
             }
@@ -112,36 +116,7 @@ class ContextEngine(
                             .build(),
                     ).execute()
                     .use { if (it.isSuccessful) it.body?.bytes() else null } ?: return emptyList()
-            val parser = XmlPullParserFactory.newInstance().newPullParser()
-            parser.setInput(bytes.inputStream(), null)
-            val titles = mutableListOf<String>()
-            var inItem = false
-            var inTitle = false
-            val sb = StringBuilder()
-            while (parser.next() != XmlPullParser.END_DOCUMENT) {
-                when (parser.eventType) {
-                    XmlPullParser.START_TAG ->
-                        when (parser.name) {
-                            "item" -> inItem = true
-                            "title" ->
-                                if (inItem) {
-                                    inTitle = true
-                                    sb.setLength(0)
-                                }
-                        }
-                    XmlPullParser.TEXT -> if (inTitle) sb.append(parser.text)
-                    XmlPullParser.END_TAG ->
-                        when (parser.name) {
-                            "title" ->
-                                if (inTitle) {
-                                    titles.add(sb.toString().trim())
-                                    inTitle = false
-                                }
-                            "item" -> inItem = false
-                        }
-                }
-            }
-            titles
+            SafeFeedParser.parse(bytes)
         }.getOrDefault(emptyList())
 
     override suspend fun snapshot(

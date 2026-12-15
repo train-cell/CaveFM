@@ -96,6 +96,7 @@ internal object BroadcastHistoryHelper {
         logDao: BroadcastLogDao,
         context: ContextProvider,
         breaks: BreakFactory,
+        breakId: String = "",
     ): Pair<BreakArtifact, String?> {
         val history = recentAvoidHistory(logDao, settings.formatClock.antiRepetitionHistory, settings.timezone)
         val ctx =
@@ -108,6 +109,28 @@ internal object BroadcastHistoryHelper {
                 shoutoutText,
                 history,
             )
-        return breaks.produce(BreakRequest(decision.segment, decision.twoSpeaker, persona, ctx, settings)) to ctx.news
+        val plan = decision.plan
+        val enriched =
+            ctx.copy(
+                avoidMotifs = plan?.avoid.orEmpty(),
+                houseLore = settings.houseLore,
+                behaviorHint = plan?.hint,
+                handoverNote = plan?.note,
+            )
+        val directed =
+            settings.copy(
+                customSystemPrompt = listOfNotNull(settings.customSystemPrompt, plan?.direction).joinToString("\n").trim(),
+            )
+        return breaks.produce(
+            BreakRequest(
+                decision.segment,
+                decision.twoSpeaker || plan?.secondVoice != null,
+                persona,
+                enriched,
+                directed,
+                breakId,
+                plan?.secondVoice,
+            ),
+        ) to ctx.news
     }
 }
