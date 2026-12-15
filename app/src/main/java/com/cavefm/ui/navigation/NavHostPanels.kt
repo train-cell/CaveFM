@@ -173,3 +173,29 @@ suspend fun replayWav(
         ConsoleActions.playWavFile(container, File(path))
     }
 }
+
+@Composable internal fun HistoryPanel(
+    container: AppContainer,
+    settings: StationSettings,
+    entries: List<com.cavefm.data.db.BroadcastLogEntity>,
+    debugLogs: List<String>,
+) {
+    val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    com.cavefm.ui.screens.TranscriptsScreen(
+        entries = entries,
+        debugLogs = debugLogs,
+        onReplay = { entry ->
+            (entry.savedPath ?: entry.audioFilePath)?.let { path ->
+                scope.launch { ConsoleActions.playWavFile(container, File(path)) }
+            }
+        },
+        diagnostics = { ConsoleActions.diagnostics(context, container, it) },
+        onSharePreview = { ConsoleActions.shareDiagnostics(context, it) },
+        onShareWav = { entry -> (entry.savedPath ?: entry.audioFilePath)?.let { ConsoleActions.shareClip(context, File(it)) } },
+        onBookmark = { entry -> scope.launch { NavWiringHelpers.toggleBookmark(container, entry) } },
+        onShareQuote = { entry ->
+            scope.launch { ConsoleActions.shareClip(context, NavWiringHelpers.exportQuoteCard(container, entry, settings)) }
+        },
+    )
+}

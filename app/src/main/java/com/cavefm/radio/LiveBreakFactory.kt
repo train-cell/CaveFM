@@ -46,8 +46,19 @@ class LiveBreakFactory(
     }
 
     override suspend fun produce(request: BreakRequest): BreakArtifact {
-        prebuiltFor(request.segment)?.let { return it }
+        if (!request.settings.freestyle) prebuiltFor(request.segment)?.let { return it }
+        return try {
+            renderLive(request)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val clip = prebuiltFor(request.segment) ?: throw e
+            telemetry?.recordFailure(failureReason(e))
+            clip
+        }
+    }
 
+    private suspend fun renderLive(request: BreakRequest): BreakArtifact {
         val llmStart = clock.epochMillis()
         val lan = request.settings.localLanAi
         val script =
@@ -183,6 +194,8 @@ class LiveBreakFactory(
         return requireNotNull(selection) to com.cavefm.brain.TtsAudio(joined, 24000)
     }
 
+    private val rotation = ClipRotation()
+
     private fun prebuiltFor(segment: SegmentType): BreakArtifact? {
         val root = prebuiltAssetsRoot ?: return null
         val folder =
@@ -191,8 +204,7 @@ class LiveBreakFactory(
                 SegmentType.PARODY_SKIT -> File(root, "skits")
                 else -> return null
             }
-        val file = folder.listFiles()?.filter { it.extension == "wav" }?.randomOrNull() ?: return null
-        val duration = runCatching { WavCodec.decode(file.readBytes()).durationSec }.getOrNull() ?: return null
+        val (file, duration) = rotation.next(folder) ?: return null
         return BreakArtifact(
             filePath = file.path,
             transcript = file.nameWithoutExtension.replace('_', ' '),
@@ -214,12 +226,10 @@ class LiveBreakFactory(
 class AssetFallbackSource(
     private val fallbackDir: File,
 ) : FallbackSource {
+    private val rotation = ClipRotation()
+
     override suspend fun random(): BreakArtifact? {
-        val files = fallbackDir.listFiles()?.filter { it.extension == "wav" }.orEmpty()
-        val (file, duration) =
-            files.shuffled().firstNotNullOfOrNull { candidate ->
-                runCatching { candidate to WavCodec.decode(candidate.readBytes()).durationSec }.getOrNull()
-            } ?: return null
+        val (file, duration) = rotation.next(fallbackDir) ?: return null
         return BreakArtifact(
             filePath = file.path,
             transcript = "",
@@ -234,5 +244,27 @@ class AssetFallbackSource(
             ttsMs = 0,
             dspMs = 0,
         )
+    }
+}
+
+private class ClipRotation {
+    private val last = mutableMapOf<File, File>()
+
+    @Synchronized fun next(folder: File): Pair<File, Float>? {
+        val clips =
+            folder
+                .listFiles()
+                ?.filter { it.extension == "wav" }
+                .orEmpty()
+                .shuffled()
+        return clips.sortedBy { it == last[folder] }.firstNotNullOfOrNull { file ->
+            val seconds = runCatching { WavCodec.decode(file.readBytes()).durationSec }.getOrNull()
+            if (seconds != null && seconds > 0f) {
+                last[folder] = file
+                file to seconds
+            } else {
+                null
+            }
+        }
     }
 }

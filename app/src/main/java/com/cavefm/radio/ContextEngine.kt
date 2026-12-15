@@ -133,7 +133,15 @@ class ContextEngine(
             shiftId = shiftId,
             djName = djName,
             timeLabel = timeLabel(),
-            weather = weather(),
+            weather =
+                when (segment) {
+                    SegmentType.PARODY_SKIT, SegmentType.STINGER ->
+                        weatherCache
+                            ?.takeIf { clock.epochMillis() - it.first < CACHE_MS }
+                            ?.second
+                            .orEmpty()
+                    else -> weather()
+                },
             prevTrack = prevTrack,
             nextTrack = nextTrack,
             news = if (segment == SegmentType.NEWS_BULLETIN) headlines().firstOrNull() else null,

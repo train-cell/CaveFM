@@ -25,3 +25,12 @@ internal suspend fun RadioDirector.runPolling(
         withTimeoutOrNull(sleepSec * 1000L) { wakeSignal.receive() }
     }
 }
+
+internal suspend fun <T> optional(block: suspend () -> T): T? =
+    try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }

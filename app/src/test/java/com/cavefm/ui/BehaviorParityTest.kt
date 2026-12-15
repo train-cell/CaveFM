@@ -2,10 +2,12 @@ package com.cavefm.ui
 
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import com.cavefm.data.db.BroadcastLogEntity
@@ -16,6 +18,8 @@ import com.cavefm.domain.model.DjPersona
 import com.cavefm.domain.model.FxPreset
 import com.cavefm.domain.model.LatencyStats
 import com.cavefm.domain.model.StationSettings
+import com.cavefm.domain.model.TrackInfo
+import com.cavefm.music.PlaybackCommand
 import com.cavefm.radio.PersonaSource
 import com.cavefm.radio.RadioDirector
 import com.cavefm.testutil.FakeAudioPlayer
@@ -31,6 +35,7 @@ import com.cavefm.testutil.TestFixtures
 import com.cavefm.ui.components.MeterBars
 import com.cavefm.ui.screens.BroadcasterEditorDialog
 import com.cavefm.ui.screens.ClassicAir
+import com.cavefm.ui.screens.MusicControls
 import com.cavefm.ui.screens.StudioDeck
 import com.cavefm.ui.screens.TelemetrySettingsScreen
 import com.cavefm.ui.screens.TranscriptsScreen
@@ -55,6 +60,33 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-mdpi")
 class BehaviorParityTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun musicButtonsControlTracksAndRespectLostOutput() {
+        val sent = mutableListOf<PlaybackCommand>()
+        val state =
+            androidx.compose.runtime.mutableStateOf(
+                StationUiState(
+                    phase = DirectorPhase.MONITORING,
+                    currentTrack = TrackInfo("id", "track", "artist", isPlaying = true, shuffle = false, repeatMode = "off"),
+                ),
+            )
+        compose.setContent { CaveFmTheme { MusicControls(state.value, "SPOTIFY") { sent += it } } }
+        listOf("Previous track", "Pause music", "Next track", "Shuffle", "Repeat").forEach {
+            compose.onNodeWithContentDescription(it).assertIsDisplayed().performClick()
+        }
+        assertEquals(
+            listOf(
+                PlaybackCommand.PREVIOUS,
+                PlaybackCommand.PAUSE,
+                PlaybackCommand.NEXT,
+                PlaybackCommand.SHUFFLE_ON,
+                PlaybackCommand.REPEAT_ALL,
+            ),
+            sent,
+        )
+        compose.runOnIdle { state.value = state.value.copy(outputLost = true) }
+        compose.onNodeWithContentDescription("Next track").assertIsNotEnabled()
+    }
 
     private class Harness {
         val music = FakeMusicSource()

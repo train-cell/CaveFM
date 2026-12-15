@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
                                         settingsRepo = graph.settingsRepo,
                                         shoutouts = graph.shoutoutSource,
                                         clock = graph.clock,
+                                        control = graph.radio.transport::control,
                                         dispatch = { cmd, value -> CaveFmService.dispatch(app, cmd, value) },
                                     )
                                 }

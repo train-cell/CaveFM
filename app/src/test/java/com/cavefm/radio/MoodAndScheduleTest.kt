@@ -12,6 +12,24 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 class MoodAndScheduleTest {
+    @Test fun undoOnlyRevertsMoodFieldsAndPreservesLaterOperatorChanges() {
+        val original = StationSettings()
+        val reducer = MoodMacroReducer()
+        val changed = reducer.apply(original, StationMoodPreset.SAVAGE_ROAST)
+        val edited = changed.copy(stationName = "Night", audio = changed.audio.copy(voiceGainDb = 3f), edginess = 6)
+        val restored = reducer.undo(edited)
+        assertEquals(original.copy(stationName = "Night", audio = original.audio.copy(voiceGainDb = 3f), edginess = 6), restored)
+        assertEquals(restored, reducer.undo(restored))
+    }
+
+    @Test fun applyingSamePresetRepairsModifiedSkitFrequency() {
+        val reducer = MoodMacroReducer()
+        val mood = StationMoodPreset.SAVAGE_ROAST
+        val changed = reducer.apply(StationSettings(), mood)
+        val edited = changed.copy(formatClock = changed.formatClock.copy(skitEveryNTracks = 99))
+        assertEquals(changed, reducer.apply(edited, mood))
+    }
+
     @Test
     fun moodPresetsApplyAtomicallyPreserveCustomPromptAreIdempotentAndSupportUndo() {
         val original =

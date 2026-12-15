@@ -8,7 +8,6 @@ import com.cavefm.domain.model.DirectorPhase
 import com.cavefm.domain.model.DjPersona
 import com.cavefm.domain.model.SegmentType
 import com.cavefm.domain.model.TrackInfo
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -74,7 +73,6 @@ class RadioDirector(
             telemetry,
             transaction,
         ) { cue, now ->
-            if (cue.segmentType == SegmentType.TIME_WEATHER)schedule?.markMorningWakeupFired()
             continuity?.aired(cue, plan)
             val cfg = settingsRepo.settings.value.formatClock
             clockState =
@@ -245,6 +243,8 @@ class RadioDirector(
                     val outgoing = scheduled
                     scheduled = shift?.name
                     if (manual == null && !handover && schedule?.shouldTriggerMorningWakeup(settings) == true && track?.isPlaying == true) {
+                        // Reserve this morning's slot even if synthesis fails or a stored clip plays.
+                        schedule.markMorningWakeupFired(settings)
                         manual = SegmentType.TIME_WEATHER
                     }
                     val immediate = manual != null
@@ -278,14 +278,15 @@ class RadioDirector(
             Unit
         }
 
-    private suspend fun <T> optional(block: suspend () -> T): T? =
-        try {
-            block()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
+    @Synchronized fun queueChanged() {
+        session++
+        if (state.value.phase != DirectorPhase.ON_AIR) {
+            delivery.cancel("queue_changed")
+            attempted = false
         }
+        _state.update { it.copy(nextTrack = null) }
+        wake()
+    }
 
     fun maintain(clear: Boolean = false) =
         maintainCache(state.value, settingsRepo.settings.value.audio, breaksCacheDir, clock.epochMillis(), clear)

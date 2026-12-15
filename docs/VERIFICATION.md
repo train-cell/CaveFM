@@ -6,15 +6,24 @@
 
 ## Παράδοση στον ιδιοκτήτη
 
-**Δεν είναι πιστοποιημένο για εγκατάσταση.** Τοπικά πέρασαν 189 έλεγχοι. Δεν ολοκληρώθηκαν το πλήρες Gradle build, οι δοκιμές δικτύου, το Android Lint, το R8, η φυσική εγκατάσταση και η επαλήθευση στο S22. Δεν έγινε αλλαγή στον ζωντανό σταθμό. Το HEAD είναι `e12d8f4`. Οι αλλαγές είναι στο working tree με νέα untracked αρχεία. Το `git diff` μόνο του δεν τα περιλαμβάνει. Για να μείνουν διαθέσιμα, κράτησε ολόκληρο τον φάκελο εργασίας και το τοπικό handoff.
+**Δεν είναι πιστοποιημένο για εγκατάσταση.** Τοπικά πέρασαν 206 έλεγχοι. Δεν ολοκληρώθηκαν το πλήρες Gradle build, οι δοκιμές δικτύου, το Android Lint, το R8, η φυσική εγκατάσταση και η επαλήθευση στο S22. Δεν έγινε αλλαγή στον ζωντανό σταθμό. Το HEAD στον έλεγχο C15 είναι `50a543f` στο `feat/c14-delivery`. Οι αλλαγές είναι στο working tree με νέα untracked αρχεία. Το `git diff` μόνο του δεν τα περιλαμβάνει. Για να μείνουν διαθέσιμα, κράτησε ολόκληρο τον φάκελο εργασίας και το τοπικό handoff.
 
-Τελευταία τοπική εκτέλεση στο Mac με `/private/tmp/cavefm-v2/verify`, κατόπιν `verify robo`, `verify shots` και `bash /private/tmp/cavefm-v2/extra`. Τα προσωρινά logs είναι `g25`, `f25`, `gradle23` και `adb23` στον ίδιο φάκελο. Παραμένει προειδοποίηση για το deprecated LocalClipboardManager. Το QR και η ασφάλεια της επιλογής Local only ελέγχθηκαν με fixtures. Το HTTP του Web Pad προορίζεται για έμπιστο ιδιωτικό Wi-Fi. Κράτησε τις προαιρετικές εξωτερικές λειτουργίες απενεργοποιημένες μέχρι να τις ελέγξεις.
+Τελευταία τοπική εκτέλεση στο Mac με `/private/tmp/cavefm-v2/verify`, κατόπιν `verify robo`, `verify shots` και `bash /private/tmp/cavefm-v2/extra`. Τα προσωρινά logs είναι `g31`, `f31`, `extra31`, `gradle28` και `adb30` στον ίδιο φάκελο. Παραμένει προειδοποίηση για το deprecated LocalClipboardManager. Το QR και η ασφάλεια της επιλογής Local only ελέγχθηκαν με fixtures. Το HTTP του Web Pad προορίζεται για έμπιστο ιδιωτικό Wi-Fi. Κράτησε τις προαιρετικές εξωτερικές λειτουργίες απενεργοποιημένες μέχρι να τις ελέγξεις.
+
+## C15 · Freestyle και χειριστήρια μουσικής
+
+- **On Air → Vex → Skit ή Stinger**. Με ενεργό Freestyle το LiveBreakFactory ζητά νέο υλικό ακόμη κι αν υπάρχουν WAV. Για τον εργοστασιακό Vex ελέγχθηκε η επιλογή Puck με το ίδιο directorsNote. Ο πραγματικός ήχος χρειάζεται ακρόαση. Ο DJ επιλέγεται από τη βάρδια ή τη χειροκίνητη επιλογή.
+- Το `brain/Freestyle.kt` εναλλάσσει 16 σενάρια με 17 αντικείμενα, 10 κατευθύνσεις για σύντομα σήματα και 8 για συνδέσεις τραγουδιών. Πρόκειται για οδηγίες δημιουργίας. Η πραγματική διατύπωση εξαρτάται από τον πάροχο. Το ScriptGenerator ελέγχει τις πρώτες επτά λέξεις με εξομάλυνση τόνων, στίξης και tags και επιτρέπει μία επανεγγραφή. Δεν εγγυάται σημασιολογική μοναδικότητα.
+- **System → Tuning → Freestyle**. Η προεπιλογή χρησιμοποιεί πρώτα AI. Κλειστό σημαίνει προτεραιότητα στην τοπική βιβλιοθήκη. Νέο προεπιλεγμένο διάστημα έξι τραγουδιών αντί εννέα. Ρητές τιμές και mood presets μπορούν να ορίζουν άλλο διάστημα. Τα αυτόματα breaks εξαρτώνται από την προτεραιότητα του format clock και τα όρια ομιλίας. Το Freestyle αυξάνει ενδεχομένως τη χρήση LLM και TTS. Η ακύρωση δεν παίζει εφεδρικό αρχείο. Το demo μένει ως είχε.
+- **On Air, Classic και Kiosk**. Προηγούμενο, παύση/συνέχεια, επόμενο, shuffle και repeat με Spotify ή τοπικό φάκελο. Το Skip break αφορά τον παρουσιαστή. Η αλλαγή ουράς ακυρώνει το παλιό cue και διατηρεί την αφιέρωση. Η τοπική επανάληψη εναλλάσσεται μεταξύ φακέλου και ενός κομματιού. Το MediaSession παραμένει μόνο αισθητήρας. Τα ICY και Demo δεν έχουν ουρά τραγουδιών.
+- Ελέγχθηκαν επίσης η αναίρεση mood, το φίλτρο module και η κοινοποίηση της ίδιας επιλογής, η διατήρηση των γραμμών σε διαλόγους και ο περιορισμός της πρωινής προσπάθειας σε μία ανά ημέρα, ακόμη και αν αποτύχει.
+- **Έλεγχος σε συσκευή**. Δοκίμασε με διαθέσιμα WAV και ενεργό Vex τρία skits και τρία stingers. Έλεγξε στα Logs το νέο κείμενο, το μοντέλο, τον DJ και την ομιλία. Επανάλαβε με κλειστό Freestyle και χωρίς δίκτυο. Μέτρησε καθυστέρηση και κατανάλωση. Στο Spotify έλεγξε συγχρονισμό εντολών και την πραγματική ουρά, μετά δοκίμασε φάκελο με πέντε κομμάτια. Έλεγξε προηγούμενο, επόμενο, shuffle, repeat, παύση πριν από skit, skip εν μέσω ομιλίας και αποσύνδεση BT. Δεν έγιναν αιτήματα σε πραγματικούς παρόχους για τις δοκιμές C15.
 
 ## Τι ελέγχθηκε
 
 Ο τοπικός έλεγχος χρησιμοποίησε JDK 17, Kotlin 2.2.21, Compose compiler, KSP/Room, JUnit 4 και Robolectric SDK 34 με υφιστάμενα dependency caches. Οι εντολές του τοπικού harness είναι στο `/private/tmp/cavefm-v2` του Mac. Δεν αντιστοιχούν σε πλήρη Gradle εργασία. Χρησιμοποίησε `scripts/verify_all.sh` σε περιβάλλον με πρόσβαση στις απαιτούμενες θύρες.
 
-- Πέρασαν 135 JVM tests, 12 Room/thermal, 32 Compose και 2 gallery. Άλλα 8 tests εκτελέστηκαν με JUnit Request.method σε μικτές κλάσεις, 7 GeminiRouter και 1 VoiceCallInProcessor. Δεν προσμετρώνται network tests που χρειάζονται τοπικό server.
+- Πέρασαν 149 JVM tests, 12 Room/thermal, 35 Compose και 2 gallery. Άλλα 8 tests εκτελέστηκαν με JUnit Request.method σε μικτές κλάσεις, 7 GeminiRouter και 1 VoiceCallInProcessor. Δεν προσμετρώνται network tests που χρειάζονται τοπικό server.
 - Ανεξάρτητο δείγμα QR από node-qrcode 1.5.4. Η παλαιά μήτρα απέτυχε. Η νέα ταιριάζει σε όλα τα κελιά. Απαιτείται φυσική σάρωση και πραγματικό LAN.
 - Πέρασαν η μεταγλώττιση πόρων με AAPT2, ο έλεγχος σύνταξης shell και το git diff --check. Οι αλλαγές ελέγχονται με ktlint και όριο 299 γραμμές ανά Kotlin αρχείο.
 - Έγιναν χειροκίνητοι οπτικοί έλεγχοι δειγμάτων On Air, Studio, Health, Kiosk, οριζόντιας και μεγάλης γραμματοσειράς. Η παλιά δοκιμή Studio κάλυπτε μόνο ShiftStrip. Ο οριζόντιος τίτλος καλυπτόταν από το art. Η νέα διάταξη βάζει art και κείμενο σε δύο στήλες.
@@ -34,7 +43,7 @@
 | UI-07 | BroadcasterEditorDialog, shiftMap, Test Voice, FX A/B | Πλήρης διαχείριση draft και ενεργού cue |
 | UI-08 | PipelineUiTest, πραγματικά στάδια preview και live | Χρόνος σε εξέλιξη, διακοπή και οπτικός έλεγχος σε αργό δίκτυο |
 | UI-09 | PlaylistsViewModel, list/grid, PlaylistsParityTest | Πραγματικό Spotify queue και μεταφορά context URI |
-| UI-10 | TranscriptsScreen, saved history, WAV/SVG, ακριβές preview | Android chooser, φίλτρο module |
+| UI-10 | TranscriptsScreen, saved history, WAV/SVG, ακριβές preview | Android chooser με πραγματικά δεδομένα |
 | UI-11 | AlertBanner, διορθωτικές ενέργειες | Όλες οι ταυτόχρονες βλάβες και μετάβαση στη σωστή υποκαρτέλα |
 | UI-12 | OnboardingWizard, Demo, Skip, επανάληψη | Cold start και μερικό setup |
 | UI-13 | SettingsRepository preview, TransferSettings, προστασία προορισμών | Έλεγχος κάθε έκδοσης import |
@@ -55,7 +64,7 @@
 | TEL-01 | StationHealth, SparklineCanvas | Πραγματικά κενά 7 ημερών |
 | TEL-02 | AttemptTrace, Room, JSONL και pipeline ανά breakId | Πλήρης συσχέτιση με κάθε αίτημα και transaction |
 | TEL-03 | ProviderObserver, EWMA και περιοδικό probe | Εκμάθηση μετά από restart |
-| TEL-04 | StructuredJsonlLogger, WiringTest | Module picker και μακροχρόνιο rotation |
+| TEL-04 | StructuredJsonlLogger, WiringTest | Μακροχρόνιο rotation |
 | TEL-05 | Readiness, StationDoctor | Επιβεβαίωση κάθε πηγής, άδειας και provider |
 | TEL-06 | Private Wi-Fi bind, metrics token και Grafana | Δικτυακές δοκιμές και token revocation |
 | TEL-07 | HTTPS webhook, ασφαλής αποθήκευση | MockWebServer cadence και αποτυχία δικτύου |

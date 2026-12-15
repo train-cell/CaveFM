@@ -10,6 +10,8 @@ data class TrackInfo(
     val progressMs: Long = 0,
     val isPlaying: Boolean = false,
     val contextUri: String? = null,
+    val shuffle: Boolean? = null,
+    val repeatMode: String? = null,
 ) {
     val progressRatio: Float
         get() = if (durationMs <= 0) 0f else (progressMs.toFloat() / durationMs).coerceIn(0f, 1f)

@@ -92,6 +92,26 @@ fun FormatClockTuningCard(
     }
 
     CaveCard {
+        androidx.compose.material3.FilterChip(
+            selected = settings.freestyle,
+            onClick = { onUpdateSettings { it.copy(freestyle = !it.freestyle) } },
+            label = {
+                Text(
+                    if (settings.freestyle) {
+                        stationCopy("Freestyle · Νέα σκετς και ατάκες", "Freestyle · New sketches and lines")
+                    } else {
+                        stationCopy("Πρώτα τα έτοιμα clips", "Saved clips first")
+                    },
+                )
+            },
+        )
+        Text(
+            stationCopy(
+                "Με το Freestyle ο DJ γράφει νέο κείμενο και χρησιμοποιεί το όριο σύνθεσης φωνής. Τα έτοιμα clips μένουν διαθέσιμα.",
+                "Freestyle writes fresh material and uses the voice budget. Saved clips stay available.",
+            ),
+            style = MaterialTheme.typography.bodySmall,
+        )
         Text("FORMAT CLOCK & BED DUCKING", style = MaterialTheme.typography.labelLarge, color = TextMuted)
         Text(
             "Stinger every ${fc.stingerEveryNTracks} tracks • Break every ${fc.djBreakMinTracks}–${fc.djBreakMaxTracks} tracks",

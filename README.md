@@ -30,6 +30,14 @@
 
 ---
 
+## 🎙️ Live sketches and music controls
+
+Start the station, select **Vex** on the On Air console and tap **Skit** or **Stinger**. The default Vex still uses Puck and the existing delivery notes and effects. The active DJ writes a new take through the configured AI provider. A skit pairs a rotating premise with an optional prop. Short station drops get a 14-word limit. A repeated opening gets one rewrite. New default skit spacing is six tracks. Presets and explicit cadence settings can change this.
+
+**System → Tuning → Freestyle** switches between live generation first and saved clips first. Live generation can consume additional model and speech quota. If generation fails, CaveFM tries a matching stored clip, then the offline library. Generate the assets in Studio before going offline. The 60-second demo stays prerecorded.
+
+**On Air**, **Classic** and the **Kiosk** controls support previous, play/pause, next, shuffle and repeat for Spotify and local folders. Local repeat switches between one track and the folder. Spotify reflects the active player's modes. Skip Break ends the DJ segment separately. MediaSession monitoring, ICY streams and the demo have no track controls.
+
 ## ✨ Key Capabilities
 
 - **Try Before Configuring (`OnboardingWizard` + `DemoMusicSource`):** Launch the **60s Offline Demo** directly from first run or On Air with zero keys, zero accounts, and zero network traffic.

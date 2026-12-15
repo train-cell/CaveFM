@@ -86,6 +86,7 @@ fun TranscriptsScreen(
     onShareQuote: (BroadcastLogEntity) -> Unit = {},
 ) {
     var filter by rememberSaveable { mutableStateOf("ALL") }
+    var module by rememberSaveable { mutableStateOf("ALL") }
     var severityFilter by rememberSaveable { mutableStateOf("ALL") }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var pauseLogs by rememberSaveable { mutableStateOf(false) }
@@ -112,7 +113,7 @@ fun TranscriptsScreen(
 
     if (sharePreview) {
         var include by remember { mutableStateOf(false) }
-        val visibleDebug = remember { filterDebugLines(frozenLogs, severityFilter, searchQuery) }
+        val visibleDebug = remember { filterDebugLines(frozenLogs, severityFilter, searchQuery, module) }
         val preview = remember(include) { diagnostics(if (include)visibleDebug.takeLast(40) else emptyList()) }
         AlertDialog(
             onDismissRequest = { sharePreview = false },
@@ -159,6 +160,7 @@ fun TranscriptsScreen(
                 listOf("ALL", "W+", "E").forEach { sev -> CaveChip(sev, severityFilter == sev) { severityFilter = sev } }
                 CaveChip(if (pauseLogs) "Resume" else "Pause", pauseLogs) { pauseLogs = !pauseLogs }
             }
+            DebugModules(module) { module = it }
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
@@ -167,7 +169,12 @@ fun TranscriptsScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
             val filteredDebug =
-                remember(frozenLogs, severityFilter, searchQuery) { filterDebugLines(frozenLogs, severityFilter, searchQuery) }
+                remember(
+                    frozenLogs,
+                    severityFilter,
+                    searchQuery,
+                    module,
+                ) { filterDebugLines(frozenLogs, severityFilter, searchQuery, module) }
             if (filteredDebug.isEmpty()) {
                 CaveCard { Text("No matching debug log lines.", color = TextMuted, fontSize = 13.sp) }
             } else {
@@ -219,7 +226,7 @@ fun TranscriptsScreen(
                                 Text(
                                     entry.transcript.ifBlank { "(Pre-rendered audio asset)" },
                                     fontSize = 14.sp,
-                                    maxLines = if (expanded) 40 else 4,
+                                    maxLines = if (expanded) Int.MAX_VALUE else 4,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
@@ -247,23 +254,6 @@ fun TranscriptsScreen(
                 }
             }
         }
-    }
-}
-
-private fun filterDebugLines(
-    lines: List<String>,
-    severity: String,
-    query: String,
-): List<String> {
-    val q = query.trim()
-    return lines.filter { line ->
-        val sevOk =
-            when (severity) {
-                "E" -> "[E]" in line
-                "W+" -> "[W]" in line || "[E]" in line
-                else -> true
-            }
-        sevOk && (q.isBlank() || line.contains(q, ignoreCase = true))
     }
 }
 

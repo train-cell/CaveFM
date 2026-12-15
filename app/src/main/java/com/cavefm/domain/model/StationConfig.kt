@@ -25,7 +25,7 @@ data class FormatClockConfig(
     val stingerEveryNTracks: Int = 2,
     val djBreakMinTracks: Int = 3,
     val djBreakMaxTracks: Int = 4,
-    val skitEveryNTracks: Int = 9,
+    val skitEveryNTracks: Int = 6,
     val multiSpeakerEveryNBreaks: Int = 4,
     val newsBulletinIntervalMin: Int = 120,
     val maxScriptWords: Int = 65,
@@ -114,6 +114,7 @@ data class StationSettings(
     val morningWakeupEnabled: Boolean = false,
     val morningWakeupHour: Int = 8,
     val morningWakeupMinute: Int = 30,
+    val freestyle: Boolean = true,
 ) {
     init {
         require(edginess in 1..10) { "edginess must be 1..10" }
