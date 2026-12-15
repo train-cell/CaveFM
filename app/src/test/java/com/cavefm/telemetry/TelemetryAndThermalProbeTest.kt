@@ -59,7 +59,7 @@ class TelemetryAndThermalProbeTest {
         repeat(9) { collector.recordPregenHit() }
         collector.recordPregenMissedDeadline()
         assertEquals(90.0f, collector.snapshot.value.preGenSlaPercent, 0.001f)
-        assertEquals(100f, TelemetrySnapshot().preGenSlaPercent, 0.001f)
+        assertTrue(TelemetrySnapshot().preGenSlaPercent.isNaN())
     }
 
     private fun probe(): DeviceHealthProbe =
