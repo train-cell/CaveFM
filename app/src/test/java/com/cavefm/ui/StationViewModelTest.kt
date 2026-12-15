@@ -4,6 +4,8 @@ import com.cavefm.data.repo.SettingsRepository
 import com.cavefm.domain.model.DirectorPhase
 import com.cavefm.radio.PersonaSource
 import com.cavefm.radio.RadioDirector
+import com.cavefm.service.StationCommand
+import com.cavefm.service.execute
 import com.cavefm.testutil.FakeAudioPlayer
 import com.cavefm.testutil.FakeBreakFactory
 import com.cavefm.testutil.FakeBroadcastLogDao
@@ -62,7 +64,10 @@ class StationViewModelTest {
                 shoutouts = shoutouts,
                 clock = clock,
                 scope = scope,
-                stationControl = { controlCalls.add(it) },
+                dispatch = { action, value ->
+                    if (action == StationCommand.START || action == StationCommand.STOP) controlCalls.add(action == StationCommand.START)
+                    director.execute(action, value)
+                },
             )
     }
 
@@ -136,5 +141,55 @@ class StationViewModelTest {
             assertTrue(h.vm.state.value.kiosk)
             h.vm.toggleKiosk()
             assertFalse(h.vm.state.value.kiosk)
+        }
+
+    @Test
+    fun shoutoutDoubleTapWritesOnceAndUndoCancelsCorrectId() =
+        runTest {
+            val h = Harness(backgroundScope)
+            // Double tap while the first insert is in flight: the guard rejects the
+            // second, so exactly one row is written.
+            assertTrue(h.vm.sendShoutout("Nikos", "Πρώτη"))
+            assertFalse(h.vm.sendShoutout("Nikos", "Δεύτερη"))
+            runCurrent()
+            assertEquals(1, h.shoutouts.inserted.size)
+            val id = h.vm.state.value.lastShoutoutId
+            assertTrue(id > 0L)
+            assertEquals(1, h.shoutouts.pending.size)
+            // Undo removes exactly that queue row and clears the handle.
+            h.vm.undoLastShoutout()
+            runCurrent()
+            assertEquals(listOf(id), h.shoutouts.undone)
+            assertTrue(h.shoutouts.pending.isEmpty())
+            assertEquals(0L, h.vm.state.value.lastShoutoutId)
+        }
+
+    @Test
+    fun shoutoutInsertFailureKeepsFormAndAnnouncesNothing() =
+        runTest {
+            val h = Harness(backgroundScope)
+            val failing =
+                object : com.cavefm.radio.ShoutoutSource {
+                    override suspend fun pending() = emptyList<com.cavefm.domain.model.ShoutoutItem>()
+
+                    override suspend fun insert(item: com.cavefm.domain.model.ShoutoutItem): Long = throw IllegalStateException("db locked")
+
+                    override suspend fun undo(id: Long) {}
+
+                    override suspend fun consume(id: Long) {}
+                }
+            val vm =
+                StationViewModel(
+                    director = h.director,
+                    settingsRepo = SettingsRepository(FakeKeyValueStore()),
+                    shoutouts = failing,
+                    clock = h.clock,
+                    scope = backgroundScope,
+                    dispatch = { _, _ -> },
+                )
+            assertTrue(vm.sendShoutout("Nikos", "Δοκιμή"))
+            runCurrent()
+            assertEquals("Could not save. Retry.", vm.state.value.shoutoutError)
+            assertEquals(0L, vm.state.value.lastShoutoutId)
         }
 }
