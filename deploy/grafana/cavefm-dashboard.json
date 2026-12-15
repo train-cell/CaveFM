@@ -1,0 +1,59 @@
+{
+  "title": "CaveFM Home-Lab Radio Appliance",
+  "uid": "cavefm-homelab-v2",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Battery Temperature (°C)",
+      "targets": [{ "expr": "cavefm_battery_temp_celsius", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "celsius", "thresholds": { "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 38 }, { "color": "red", "value": 42 }] } } }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Battery Charge (%)",
+      "targets": [{ "expr": "cavefm_device_battery_percent", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "percent" } }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Pre-Gen Readiness (%)",
+      "targets": [{ "expr": "cavefm_pregen_sla_percent", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "percent" } }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "AI Pipeline p95 Latency (ms)",
+      "targets": [
+        { "expr": "cavefm_llm_latency_p95_ms", "legendFormat": "LLM p95", "refId": "A" },
+        { "expr": "cavefm_tts_latency_p95_ms", "legendFormat": "TTS p95", "refId": "B" },
+        { "expr": "cavefm_dsp_latency_p95_ms", "legendFormat": "DSP p95", "refId": "C" }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Breaks Aired & Offline Fallbacks",
+      "targets": [
+        { "expr": "cavefm_breaks_aired_total", "legendFormat": "{{segment}}", "refId": "A" },
+        { "expr": "cavefm_offline_fallbacks_total", "legendFormat": "Fallbacks", "refId": "B" },
+        { "expr": "cavefm_pregen_missed_total", "legendFormat": "Missed Deadlines", "refId": "C" }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Free Disk (MB) & Uptime (s)",
+      "targets": [
+        { "expr": "cavefm_device_disk_free_mb", "legendFormat": "Free Disk MB", "refId": "A" },
+        { "expr": "cavefm_uptime_seconds", "legendFormat": "Uptime s", "refId": "B" }
+      ]
+    }
+  ]
+}
