@@ -108,15 +108,19 @@ class RadioGraph(
     }
 
     val musicControl: MusicControl =
-        object : MusicControl {
-            override suspend fun pause() {
-                if (musicSource.type == MusicSourceType.SPOTIFY)spotifyApi.pause() else transport.pause()
-            }
-
-            override suspend fun resume() {
+        com.cavefm.music.BreakMusicControl(
+            generation = { transport.sessionId },
+            pausePlaying = {
+                if (musicSource.type == MusicSourceType.SPOTIFY) {
+                    spotifyApi.state()?.isPlaying == true && spotifyApi.pause()
+                } else {
+                    transport.pause()
+                }
+            },
+            resumePlaying = {
                 if (musicSource.type == MusicSourceType.SPOTIFY)spotifyApi.play(null) else transport.resume()
-            }
-        }
+            },
+        )
 
     val contextEngine = ContextEngine(http, storage.settingsRepo, storage.db.usedHeadlineDao(), clock)
 

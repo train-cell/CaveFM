@@ -9,6 +9,7 @@ import com.cavefm.domain.model.DirectorPhase
 import com.cavefm.domain.model.DjPersona
 import com.cavefm.domain.model.ShoutoutItem
 import com.cavefm.domain.model.TrackInfo
+import com.cavefm.music.PlaybackCommand
 import com.cavefm.radio.RadioDirector
 import com.cavefm.radio.ShoutoutSource
 import com.cavefm.service.StationCommand
@@ -34,6 +35,8 @@ data class StationUiState(
     val outputLost: Boolean = false,
     val lastFailure: String? = null,
     val speaking: ArmedBreak? = null,
+    val playbackPending: Boolean = false,
+    val playbackFailed: Boolean = false,
     val sending: Boolean = false,
     val shoutoutError: String? = null,
     val lastShoutoutId: Long = 0,
@@ -49,6 +52,7 @@ class StationViewModel(
     private val shoutouts: ShoutoutSource,
     private val clock: TimeProvider,
     scope: CoroutineScope? = null,
+    private val control: suspend (PlaybackCommand) -> Boolean = { false },
     private val dispatch: (StationCommand, String?) -> Unit = director::execute,
 ) : ViewModel() {
     private val worker = scope ?: viewModelScope
@@ -61,6 +65,7 @@ class StationViewModel(
                 _state.update {
                     it.copy(
                         phase = ds.phase,
+                        playbackFailed = it.playbackFailed && ds.phase != DirectorPhase.STOPPED && !ds.outputLost,
                         currentTrack = ds.currentTrack,
                         nextTrack = ds.nextTrack,
                         activePersona = ds.activePersona,
@@ -81,6 +86,30 @@ class StationViewModel(
     fun stopStation() = dispatch(StationCommand.STOP, null)
 
     fun toggleMute() = dispatch(StationCommand.TOGGLE_MUTE, null)
+
+    fun playback(command: PlaybackCommand) {
+        val snapshot = state.value
+        if (snapshot.outputLost ||
+            snapshot.playbackPending ||
+            snapshot.phase == DirectorPhase.STOPPED ||
+            snapshot.phase == DirectorPhase.ON_AIR
+        ) {
+            return
+        }
+        _state.update { it.copy(playbackPending = true, playbackFailed = false) }
+        worker.launch {
+            try {
+                val ok = control(command)
+                if (!ok)_state.update { it.copy(playbackFailed = true) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _state.update { it.copy(playbackFailed = true) }
+            } finally {
+                _state.update { it.copy(playbackPending = false) }
+            }
+        }
+    }
 
     fun skip() = dispatch(StationCommand.SKIP_BREAK, null)
 

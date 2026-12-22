@@ -11,6 +11,24 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ScriptGeneratorTest {
+    @Test fun repeatedOpeningGetsOneNewTake() =
+        runTest {
+            val req = request()
+            val recent = "Το τελευταίο λεωφορείο πέρασε πριν από λίγο"
+            val ctx = req.context.copy(avoidHistory = listOf(AvoidEntry("01:10", recent, "track_bridge")))
+            val fake =
+                FakeLlm(listOf("[laughs] ΤΟ ΤΕΛΕΥΤΑΙΟ λεωφορείο, πέρασε πριν από λίγο.", "Ο ντελιβεράς βρήκε επιτέλους το στούντιο."))
+            val result = generatorWith(fake).generate(req.copy(context = ctx))
+            assertEquals(1, result.repairs)
+            assertTrue(result.text.startsWith("Ο ντελιβεράς"))
+        }
+
+    @Test fun trimmingKeepsSpeakerBoundariesAndOpeningSentences() {
+        val g = generatorWith(FakeLlm(emptyList()))
+        val dialogue = "DJ: Ρε συ!\nCALLER: Πες μου.\nDJ: Άστο καλύτερα για αύριο."
+        assertEquals("DJ: Ρε συ!\nCALLER: Πες μου.", g.trimOverLength(dialogue, 7))
+    }
+
     private class FakeLlm(
         private val responses: List<String>,
     ) : LlmGateway {

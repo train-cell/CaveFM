@@ -43,6 +43,9 @@ class DeliveryTest {
         val log = FakeBroadcastLogDao()
         val audio = FakeAudioPlayer()
         val stats = TelemetryCollector()
+        val cfg = SettingsRepository(FakeKeyValueStore())
+        val clock = FakeClock()
+        val zone = java.time.ZoneId.of("Europe/Athens")
         val director =
             RadioDirector(
                 music,
@@ -71,9 +74,10 @@ class DeliveryTest {
                         return audio.play(pcm, sampleRate, requiresPause).copy(success = !reject)
                     }
                 },
-                SettingsRepository(FakeKeyValueStore()),
-                FakeClock(),
+                cfg,
+                clock,
                 scope,
+                schedule = BroadcastScheduleController(FakeKeyValueStore(), clock, zone),
                 telemetry = stats,
             )
 
@@ -100,6 +104,36 @@ class DeliveryTest {
             assertNull(director.state.value.lastQuote)
         }
     }
+
+    @Test
+    fun queueChangeDropsArmedCueWithoutLosingDedication() =
+        runTest {
+            val s = Station(this)
+            s.music.queued = TestFixtures.track("B")
+            s.tick("A", 170000)
+            assertEquals(
+                7L,
+                s.director.state.value.armed
+                    ?.shoutoutId,
+            )
+            s.director.queueChanged()
+            assertNull(s.director.state.value.armed)
+            assertNull(s.director.state.value.nextTrack)
+            s.tick("C")
+            s.assertNotDelivered()
+            assertEquals(1, s.queue.pending.size)
+        }
+
+    @Test fun failedWakeupDoesNotReplayFallbackOnEachPoll() =
+        runTest {
+            val s = Station(this)
+            val now = s.clock.now(s.zone)
+            s.cfg.update { it.copy(morningWakeupEnabled = true, morningWakeupHour = now.hour, morningWakeupMinute = now.minute) }
+            s.producer.failWith = IllegalStateException()
+            repeat(4) { s.tick("A") }
+            assertEquals(1, s.producer.produceCount)
+            assertEquals(1, s.audio.plays.size)
+        }
 
     @Test
     fun missingFileNeverConsumesMessage() =

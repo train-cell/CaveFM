@@ -26,7 +26,9 @@ class StationTransport(
     private var player: MediaPlayer? = null
     private val local get() = graph.localFolderSource
     private var job: Job? = null
-    private var generation = 0L
+
+    @Volatile private var generation = 0L
+    internal val sessionId get() = generation
     private var returnTo: MusicSourceType? = null
     private var source = MusicSourceType.SPOTIFY
 
@@ -78,9 +80,46 @@ class StationTransport(
         local.reportPlayback(null, false)
     }
 
+    suspend fun control(command: PlaybackCommand): Boolean =
+        withContext(Dispatchers.Main.immediate) {
+            val id = generation
+            val selected = source
+            val state = graph.director.state.value
+            if (!running || state.outputLost || state.phase == DirectorPhase.ON_AIR)return@withContext false
+            val ok =
+                when (source) {
+                    MusicSourceType.SPOTIFY -> graph.spotifyApi.control(command)
+                    MusicSourceType.LOCAL_FOLDER -> controlFolder(command)
+                    else -> false
+                }
+            if (!ok || source != selected || (source == MusicSourceType.SPOTIFY && id != generation))return@withContext false
+            if (command.changesQueue)graph.director.queueChanged() else graph.director.wake()
+            true
+        }
+
+    private fun controlFolder(command: PlaybackCommand): Boolean {
+        val output = player ?: return false
+        when (command) {
+            PlaybackCommand.NEXT, PlaybackCommand.PREVIOUS -> {
+                val target = if (command == PlaybackCommand.NEXT)local.advanceNext() else local.advancePrevious()
+                if (target == null)return false
+                release()
+                startMedia()
+            }
+            PlaybackCommand.PLAY, PlaybackCommand.PAUSE -> {
+                if (command == PlaybackCommand.PLAY)output.start() else output.pause()
+                local.reportPlayback(output.currentPosition.toLong(), output.isPlaying)
+            }
+            PlaybackCommand.SHUFFLE_ON, PlaybackCommand.SHUFFLE_OFF -> local.setShuffle(command == PlaybackCommand.SHUFFLE_ON)
+            PlaybackCommand.REPEAT_ONE, PlaybackCommand.REPEAT_ALL -> local.setRepeatOne(command == PlaybackCommand.REPEAT_ONE)
+            PlaybackCommand.REPEAT_OFF -> return false
+        }
+        return true
+    }
+
     fun next() {
         if (running && source == MusicSourceType.LOCAL_FOLDER) {
-            local.advanceNext()
+            if (!local.repeatOne)local.advanceNext()
             release()
             startMedia()
         }
@@ -130,6 +169,7 @@ class StationTransport(
                         if (id == generation) {
                             if (source == MusicSourceType.DEMO)graph.demoSource.start()
                             if (!graph.director.state.value.outputLost)it.start()
+                            if (source == MusicSourceType.LOCAL_FOLDER)local.reportPlayback(0, it.isPlaying)
                             graph.director.wake()
                         }
                     }
@@ -175,12 +215,12 @@ class StationTransport(
 
     suspend fun pause() =
         withContext(Dispatchers.Main.immediate) {
-            player?.let {
-                if (it.isPlaying) {
-                    local.reportPlayback(it.currentPosition.toLong(), false)
-                    it.pause()
-                }
-            }
+            val output = player ?: return@withContext false
+            if (!output.isPlaying)return@withContext false
+            val pos = output.currentPosition
+            output.pause()
+            local.reportPlayback(pos.toLong(), false)
+            true
         }
 
     suspend fun resume() =

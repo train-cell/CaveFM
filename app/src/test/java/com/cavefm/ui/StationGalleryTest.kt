@@ -57,7 +57,16 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class StationGalleryTest {
     private val song =
-        TrackInfo("sample", "Κάτω απ’ την πόλη", "Νυχτερινή Γραμμή", durationMs = 220000, progressMs = 178000, isPlaying = true)
+        TrackInfo(
+            "sample",
+            "Κάτω απ’ την πόλη",
+            "Νυχτερινή Γραμμή",
+            durationMs = 220000,
+            progressMs = 178000,
+            isPlaying = true,
+            shuffle = true,
+            repeatMode = "off",
+        )
     private val echo = DjPersona(name = "Echo", startHour = 23, endHour = 7, subtitle = "Η νυχτερινή βάρδια")
     private val cue =
         ArmedBreak(

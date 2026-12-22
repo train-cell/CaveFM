@@ -140,6 +140,22 @@ class SpotifyApiClient(
         return put("/me/player/play", body)
     }
 
+    suspend fun control(command: PlaybackCommand): Boolean =
+        when (command) {
+            PlaybackCommand.NEXT -> post("/me/player/next", null)
+            PlaybackCommand.PREVIOUS -> post("/me/player/previous", null)
+            PlaybackCommand.PLAY -> play(null)
+            PlaybackCommand.PAUSE -> pause()
+            PlaybackCommand.SHUFFLE_ON, PlaybackCommand.SHUFFLE_OFF ->
+                put(
+                    "/me/player/shuffle?state=${command == PlaybackCommand.SHUFFLE_ON}",
+                    null,
+                )
+            PlaybackCommand.REPEAT_ONE -> put("/me/player/repeat?state=track", null)
+            PlaybackCommand.REPEAT_ALL -> put("/me/player/repeat?state=context", null)
+            PlaybackCommand.REPEAT_OFF -> put("/me/player/repeat?state=off", null)
+        }
+
     suspend fun pause(): Boolean = put("/me/player/pause", null)
 
     override suspend fun queue(uri: String): Boolean = post("/me/player/queue?uri=${java.net.URLEncoder.encode(uri, "UTF-8")}", null)
@@ -177,7 +193,7 @@ class SpotifyApiClient(
             Request
                 .Builder()
                 .url("$baseUrl$path")
-                .put((body ?: "{}").toRequestBodyJson())
+                .put((body ?: "").toRequestBodyJson())
         val status = executeRaw(builder, token, "PUT $path")
         if (status == 401 && auth.refresh()) {
             val fresh = auth.ensureValidToken() ?: return false

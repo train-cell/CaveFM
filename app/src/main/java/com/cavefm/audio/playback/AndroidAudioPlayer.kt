@@ -200,7 +200,11 @@ class AndroidAudioPlayer(
             activeSink.compareAndSet(sink, null)
             sink?.release()
             _rmsLevel.tryEmit(0f)
-            if (!outputBlocked) music?.let { runCatching { it.resume() } }
+            if (!outputBlocked && music != null) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    if (!outputBlocked)runCatching { music.resume() }
+                }
+            }
         }
     }
 

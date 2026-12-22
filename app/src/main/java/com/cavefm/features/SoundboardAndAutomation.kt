@@ -16,7 +16,6 @@ import com.cavefm.audio.dsp.WavCodec
 import com.cavefm.domain.model.DirectorPhase
 import com.cavefm.domain.model.FxPreset
 import com.cavefm.radio.LivePlaybackPriorityGate
-import com.cavefm.radio.MoodMacroReducer
 import com.cavefm.radio.PreviewPlaybackResult
 import com.cavefm.radio.StationMoodPreset
 import com.cavefm.service.CaveFmService
@@ -179,7 +178,7 @@ class CaveFmAutomationReceiver : BroadcastReceiver() {
             AutomationCommandPolicy.ACTION_TRIGGER_BREAK -> CaveFmService.dispatch(context, StationCommand.FORCE_BREAK)
             AutomationCommandPolicy.ACTION_SET_MOOD -> {
                 val preset = StationMoodPreset.entries.firstOrNull { it.name == decision.value } ?: return
-                c.settingsRepo.update { MoodMacroReducer().apply(it, preset) }
+                c.settingsRepo.update { c.storage.moodReducer.apply(it, preset) }
             }
             AutomationCommandPolicy.ACTION_SHOUTOUT -> {
                 val text = decision.value ?: return

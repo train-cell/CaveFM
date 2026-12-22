@@ -66,6 +66,9 @@ enum class StationMoodPreset(
 /** Applies Mood presets atomically without ever clobbering `customSystemPrompt`, with Undo. */
 class MoodMacroReducer {
     private var previousSnapshot: StationSettings? = null
+    private var applied: StationMoodPreset? = null
+    private val pending = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val canUndo: kotlinx.coroutines.flow.StateFlow<Boolean> = pending
 
     fun apply(
         current: StationSettings,
@@ -75,11 +78,14 @@ class MoodMacroReducer {
             current.edginess == preset.edginess &&
             current.formatClock.djBreakMinTracks == preset.minTracks &&
             current.formatClock.djBreakMaxTracks == preset.maxTracks &&
+            current.formatClock.skitEveryNTracks == preset.skitEveryN &&
             current.audio.defaultFxPreset == preset.fxPreset
         ) {
             return current
         }
         previousSnapshot = current
+        applied = preset
+        pending.value = true
         return current.copy(
             edginess = preset.edginess,
             activeMoodPreset = preset.name,
@@ -95,8 +101,33 @@ class MoodMacroReducer {
 
     fun undo(current: StationSettings): StationSettings {
         val prev = previousSnapshot ?: return current
+        val selected = applied ?: return current
         previousSnapshot = null
-        return prev
+        applied = null
+        pending.value = false
+        if (current.activeMoodPreset != selected.name)return current
+        val cfg = current.formatClock
+
+        fun <T> restore(
+            value: T,
+            expected: T,
+            original: T,
+        ) = if (value == expected)original else value
+        val unchangedRange = cfg.djBreakMinTracks == selected.minTracks && cfg.djBreakMaxTracks == selected.maxTracks
+        return current.copy(
+            activeMoodPreset = prev.activeMoodPreset,
+            edginess = restore(current.edginess, selected.edginess, prev.edginess),
+            formatClock =
+                cfg.copy(
+                    djBreakMinTracks = if (unchangedRange)prev.formatClock.djBreakMinTracks else cfg.djBreakMinTracks,
+                    djBreakMaxTracks = if (unchangedRange)prev.formatClock.djBreakMaxTracks else cfg.djBreakMaxTracks,
+                    skitEveryNTracks = restore(cfg.skitEveryNTracks, selected.skitEveryN, prev.formatClock.skitEveryNTracks),
+                ),
+            audio =
+                current.audio.copy(
+                    defaultFxPreset = restore(current.audio.defaultFxPreset, selected.fxPreset, prev.audio.defaultFxPreset),
+                ),
+        )
     }
 
     companion object {
@@ -143,9 +174,11 @@ class BroadcastScheduleController(
         return rem.coerceAtLeast(0L)
     }
 
+    private fun zone(settings: StationSettings) = runCatching { ZoneId.of(settings.timezone) }.getOrDefault(zoneId)
+
     fun isQuietHours(settings: StationSettings): Boolean {
         if (!settings.quietHoursEnabled) return false
-        val now = clock.now(zoneId)
+        val now = clock.now(zone(settings))
         val curMin = now.hour * 60 + now.minute
         val startMin = settings.quietStartHour * 60 + settings.quietStartMinute
         val endMin = settings.quietEndHour * 60 + settings.quietEndMinute
@@ -162,7 +195,7 @@ class BroadcastScheduleController(
 
     fun shouldTriggerMorningWakeup(settings: StationSettings): Boolean {
         if (!settings.morningWakeupEnabled) return false
-        val now = clock.now(zoneId)
+        val now = clock.now(zone(settings))
         val today = now.toLocalDate().toString()
         if (store.getString(KEY_LAST_WAKEUP_DAY) == today) return false
         val curMin = now.hour * 60 + now.minute
@@ -170,8 +203,8 @@ class BroadcastScheduleController(
         return curMin in targetMin..(targetMin + 15)
     }
 
-    fun markMorningWakeupFired() {
-        val today = clock.now(zoneId).toLocalDate().toString()
+    fun markMorningWakeupFired(settings: StationSettings? = null) {
+        val today = clock.now(settings?.let(::zone) ?: zoneId).toLocalDate().toString()
         store.putString(KEY_LAST_WAKEUP_DAY, today)
     }
 

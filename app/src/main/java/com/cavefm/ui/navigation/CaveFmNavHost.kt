@@ -39,14 +39,12 @@ import com.cavefm.ui.components.MiniOnAirBar
 import com.cavefm.ui.screens.OnAirScreen
 import com.cavefm.ui.screens.PlaylistsScreen
 import com.cavefm.ui.screens.StudioScreen
-import com.cavefm.ui.screens.TranscriptsScreen
 import com.cavefm.ui.theme.CavernNavyDeep
 import com.cavefm.ui.viewmodel.PlaylistsViewModel
 import com.cavefm.ui.viewmodel.StationViewModel
 import com.cavefm.ui.viewmodel.StudioViewModel
 import com.cavefm.ui.viewmodel.SystemViewModel
 import kotlinx.coroutines.launch
-import java.io.File
 
 private enum class Destination(
     val label: String,
@@ -171,7 +169,10 @@ fun CaveFmNavHost(
         NavHost(nav, startDestination = Destination.OnAir.name, modifier = Modifier.padding(padding)) {
             composable(Destination.OnAir.name) {
                 val live by container.telemetry.pipeline.collectAsStateWithLifecycle()
+                val canUndo by container.storage.moodReducer.canUndo
+                    .collectAsStateWithLifecycle()
                 OnAirScreen(
+                    onUndoMood = if (canUndo)({ container.settingsRepo.update(container.storage.moodReducer::undo) }) else null,
                     pipeline = live,
                     vm = vm,
                     rmsLevel = container.player.rmsLevel,
@@ -255,22 +256,7 @@ fun CaveFmNavHost(
                 )
             }
             composable(Destination.Transcripts.name) {
-                TranscriptsScreen(
-                    entries = (transcripts + saved).distinctBy { it.id },
-                    debugLogs = debugLogs,
-                    onReplay = { entry ->
-                        (entry.savedPath ?: entry.audioFilePath)?.let { path ->
-                            scope.launch { ConsoleActions.playWavFile(container, File(path)) }
-                        }
-                    },
-                    diagnostics = { ConsoleActions.diagnostics(context, container, it) },
-                    onSharePreview = { ConsoleActions.shareDiagnostics(context, it) },
-                    onShareWav = { entry -> (entry.savedPath ?: entry.audioFilePath)?.let { ConsoleActions.shareClip(context, File(it)) } },
-                    onBookmark = { entry -> scope.launch { NavWiringHelpers.toggleBookmark(container, entry) } },
-                    onShareQuote = { entry ->
-                        scope.launch { ConsoleActions.shareClip(context, NavWiringHelpers.exportQuoteCard(container, entry, settings)) }
-                    },
-                )
+                HistoryPanel(container, settings, (transcripts + saved).distinctBy { it.id }, debugLogs)
             }
             composable(Destination.Settings.name) {
                 SystemTabPanel(

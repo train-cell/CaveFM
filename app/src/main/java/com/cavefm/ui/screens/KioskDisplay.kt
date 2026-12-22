@@ -125,21 +125,22 @@ import kotlin.math.sin
                 modifier = Modifier.align(Alignment.BottomEnd),
             ) { Text(stringResource(R.string.exit_kiosk)) }
         } else {
-            Row(
+            Column(
                 Modifier
-                    .align(
-                        Alignment.BottomCenter,
-                    ).fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
                     .background(AbyssVoid.copy(alpha = .94f))
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(horizontal = 16.dp),
             ) {
-                Text(
-                    listOf("01 · Studio Monitor", "02 · Pirate FM", "03 · Vinyl")[pager.currentPage],
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelMedium,
-                )
-                TextButton(onClick = vm::toggleKiosk) { Text(stringResource(R.string.exit_kiosk)) }
+                if (!state.outputLost)MusicControls(state, settings.musicSource, vm::skip, vm::playback)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        listOf("01 · Studio Monitor", "02 · Pirate FM", "03 · Vinyl")[pager.currentPage],
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    TextButton(onClick = vm::toggleKiosk) { Text(stringResource(R.string.exit_kiosk)) }
+                }
             }
         }
     }

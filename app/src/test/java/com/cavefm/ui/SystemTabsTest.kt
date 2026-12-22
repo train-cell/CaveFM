@@ -33,6 +33,43 @@ import org.robolectric.annotation.Config
 class SystemTabsTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun skipWhileSpeakingOnlyCancelsTheDj() {
+        var skipped = 0
+        var changed = 0
+        val speaking =
+            com.cavefm.ui.viewmodel
+                .StationUiState(phase = com.cavefm.domain.model.DirectorPhase.ON_AIR)
+        compose.setContent {
+            CaveFmTheme {
+                com.cavefm.ui.screens
+                    .MusicControls(speaking, "SPOTIFY", onSkip = { skipped++ }) { changed++ }
+            }
+        }
+        compose.onNodeWithText("Skip break").performClick()
+        assertEquals(1, skipped)
+        assertEquals(0, changed)
+    }
+
+    @Test fun moduleSeverityAndShareUseTheSameFrozenSelection() {
+        val lines = listOf("[11:20:00][I][Spotify] ready", "[11:20:02][W][Spotify] retry", "[11:20:03][E][LLM] Spotify error")
+        var shared = ""
+        compose.setContent {
+            CaveFmTheme {
+                com.cavefm.ui.screens
+                    .TranscriptsScreen(emptyList(), lines, onReplay = {}, onSharePreview = { shared = it })
+            }
+        }
+        compose.onNodeWithText("Debug Logs").performClick()
+        compose.onNodeWithText("Spotify").performClick()
+        compose.onNodeWithText("W+").performClick()
+        compose.onNodeWithText(lines[1]).assertExists()
+        compose.onNodeWithText(lines[2]).assertDoesNotExist()
+        compose.onNodeWithText("Share Logs").performClick()
+        compose.onNodeWithText("Include filtered logs").performClick()
+        compose.onNodeWithText("Share").performClick()
+        assertEquals(lines[1], shared)
+    }
+
     private val secretKey = "AIza" + "Sy" + "DUMMY-TEST-KEY-0001"
 
     @Test
@@ -100,6 +137,8 @@ class SystemTabsTest {
         // Back to Tuning: the draft survived the round trip (saveable state).
         compose.onNodeWithText("Tuning").performClick()
         compose.onNodeWithText("LLM Model Cascade (one per line)").assertIsDisplayed()
+
+        compose.onNodeWithText("gemini-3.5-flash-lite\ngemma-4-31b-it").assertExists()
 
         // Tab changes never trigger refreshKeys.
         assertEquals(0, modelsChanged)

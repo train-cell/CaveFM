@@ -81,6 +81,7 @@ fun ClassicAir(
     pregenTriggerRatio: Float = 0.65f,
     pendingShoutouts: Int = 0,
     onOpenSpotify: () -> Unit = {},
+    source: String = "SPOTIFY",
 ) {
     val state by vm.state.collectAsState()
     val level by rmsLevel.collectAsState(initial = 0f)
@@ -108,6 +109,7 @@ fun ClassicAir(
             )
         }
         NowPlayingCard(state, pregenTriggerRatio, onOpenSpotify)
+        MusicControls(state, source, vm::skip, vm::playback)
         CaveCard {
             val musicPlaying = state.currentTrack?.isPlaying == true
             val djSpeaking = state.phase == DirectorPhase.ON_AIR || level > 0.015f

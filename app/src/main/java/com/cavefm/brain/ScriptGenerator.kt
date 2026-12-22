@@ -42,56 +42,64 @@ class ScriptGenerator(
     private val tagPattern = Regex("\\[[^\\]]*\\]")
     private val allowedTags = setOf("[sighs]", "[chuckles]", "[laughs]", "[whispers]", "[short pause]")
 
+    private val freestyle = Freestyle()
+
+    private fun system(request: ScriptRequest) =
+        prompts.systemInstruction(request.settings, request.persona, request.context.segment, request.twoSpeaker) +
+            freestyle.direction(request)
+
+    private fun clean(
+        raw: String,
+        request: ScriptRequest,
+    ): String {
+        val text = sanitize(raw, request.twoSpeaker)
+        if (request.context.segment != com.cavefm.domain.model.SegmentType.STINGER)return trimOverLength(text, request.wordLimit())
+        if (text.split(Regex("""\s+""")).size <= request.wordLimit())return text
+        return ""
+    }
+
     suspend fun generatePreferred(
         request: ScriptRequest,
         localRegistryProvider: (() -> AiProviderRegistry?)?,
     ): GeneratedScript {
         val lan = request.settings.localLanAi
-        val registry = if (lan.enabled) localRegistryProvider?.invoke() else null
-        return if (lan.enabled) {
-            val pb = PromptBuilder()
-            val sys = pb.systemInstruction(request.settings, request.persona, request.context.segment, request.twoSpeaker)
-            val usr = pb.userContext(request.context, request.settings.formatClock.maxScriptWords)
-            val lanRes =
-                runCatching { requireNotNull(registry).completeLlm(LlmPrompt(sys, usr, lan.llmModel)) }
-                    .onFailure { if (it is CancellationException) throw it }
-                    .getOrNull()
-            if (lanRes != null) {
-                val clean = sanitize(lanRes.text, request.twoSpeaker)
-                com.cavefm.brain.GeneratedScript(
-                    text = clean,
-                    avoidSummary =
-                        pb.avoidSummary(
-                            clean,
+        if (!lan.enabled)return generate(request)
+        val registry = localRegistryProvider?.invoke()
+        val user = prompts.userContext(request.context, request.wordLimit())
+        try {
+            repeat(MAX_CONTENT_REPAIRS) { attempt ->
+                val res = requireNotNull(registry).completeLlm(LlmPrompt(system(request), user, lan.llmModel))
+                val text = clean(res.text, request)
+                if (text.isNotBlank() && !request.repeated(text)) {
+                    return GeneratedScript(
+                        text,
+                        prompts.avoidSummary(
+                            text,
                             request.context.timeLabel,
                             request.context.segment.name
                                 .lowercase(),
                         ),
-                    llmModel = lanRes.model,
-                    llmKeyId = lanRes.providerId,
-                    llmMs = lanRes.latencyMs,
-                    repairs = 0,
-                    effectiveTwoSpeaker = request.twoSpeaker && "CALLER:" in clean.uppercase(),
-                )
-            } else if (!lan.permitsCloud) {
-                throw com.cavefm.brain.ProviderException(
-                    com.cavefm.brain.ProviderError
-                        .Offline("Local-only LAN LLM failed"),
-                )
-            } else {
-                generate(ScriptRequest(request.persona, request.settings, request.context, request.twoSpeaker))
+                        res.model,
+                        res.providerId,
+                        res.latencyMs,
+                        attempt,
+                        request.twoSpeaker && hasCallerLines(text),
+                    )
+                }
             }
-        } else {
-            generate(
-                ScriptRequest(request.persona, request.settings, request.context, request.twoSpeaker),
-            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Use the configured fallback policy below.
         }
+        if (!lan.permitsCloud) throw ProviderException(ProviderError.Offline("Local-only LAN LLM failed"))
+        return generate(request)
     }
 
     suspend fun generate(request: ScriptRequest): GeneratedScript {
         check(request.settings.localLanAi.permitsCloud)
-        val system = prompts.systemInstruction(request.settings, request.persona, request.context.segment, request.twoSpeaker)
-        val user = prompts.userContext(request.context, maxWordsFor(request))
+        var system = system(request)
+        val user = prompts.userContext(request.context, request.wordLimit())
         var repairs = 0
         var providerAttempts = 0
         var lastError: Throwable? = null
@@ -106,13 +114,12 @@ class ScriptGenerator(
                 val raw = llm.generate(selection.key.apiKey, selection.model, system, user)
                 val llmMs = clock.epochMillis() - started
                 router.recordSuccess(selection.key.keyId, selection.model, llmMs)
-                var text = sanitize(raw, request.twoSpeaker)
-                text = trimOverLength(text, maxWordsFor(request))
-                if (text.isBlank()) {
+                val text = clean(raw, request)
+                if (text.isBlank() || request.repeated(text)) {
                     repairs++
-                    lastError = ScriptGenerationException("LLM returned empty script")
-                    logger?.w("LLM ${selection.key.keyId}/${selection.model} returned blank (${llmMs}ms); repair #$repairs")
+                    lastError = ScriptGenerationException("Empty, overlong or repeated script")
                     if (repairs >= MAX_CONTENT_REPAIRS) break
+                    system = this.system(request) + "\nTry a different, shorter opening and a fresh ending."
                     continue
                 }
                 if (request.twoSpeaker && !hasCallerLines(text) && repairs == 0) {
@@ -162,9 +169,6 @@ class ScriptGenerator(
         private const val MAX_CONTENT_REPAIRS = 2
     }
 
-    private fun maxWordsFor(request: ScriptRequest): Int =
-        if (request.twoSpeaker) request.settings.formatClock.maxMultiSpeakerWords else request.settings.formatClock.maxScriptWords
-
     /** Strip markdown fences, LLM meta preambles, surrounding quotes and hallucinated tags. */
     fun sanitize(
         raw: String,
@@ -189,17 +193,15 @@ class ScriptGenerator(
         text: String,
         maxWords: Int,
     ): String {
-        val words = text.split(Regex("\\s+")).filter { it.isNotBlank() }
-        if (words.size <= maxWords + 12) return text
-        val kept = words.take(maxWords)
-        val joined = kept.joinToString(" ")
+        val overflow = Regex("""\S+""").findAll(text).drop(maxWords).firstOrNull() ?: return text
+        val joined = text.substring(0, overflow.range.first).trimEnd()
         val boundary =
-            Regex("(.*?[.!?;;])(\\s|$)")
+            Regex("[.!?;;](?=\\s|$)")
                 .findAll(joined)
                 .lastOrNull()
-                ?.groupValues
-                ?.get(1)
-        return (boundary ?: joined).trim()
+                ?.range
+                ?.last
+        return if (boundary == null) joined else joined.take(boundary + 1).trim()
     }
 
     private fun hasCallerLines(text: String): Boolean {

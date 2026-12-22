@@ -38,8 +38,10 @@ class LocalFolderMusicSource(
     private val lazyScan: Boolean = false,
 ) : MusicSource {
     private val json = Json { ignoreUnknownKeys = true }
-    private var folderState: LocalFolderState = loadState()
-    private var tracks: List<LocalAudioTrack> = emptyList()
+
+    @Volatile private var folderState: LocalFolderState = loadState()
+
+    @Volatile private var tracks: List<LocalAudioTrack> = emptyList()
     private var trackStartedAtMs: Long = clock.epochMillis()
 
     @Volatile private var playing: Boolean = true
@@ -71,10 +73,11 @@ class LocalFolderMusicSource(
         if (!lazyScan && folderState.treeUri.isNotBlank()) refreshCatalog()
     }
 
-    fun selectFolder(
+    @Synchronized fun selectFolder(
         treeUri: String,
         allowsAiMetadata: Boolean = false,
     ) {
+        repeating = false
         folderState = LocalFolderState(treeUri = treeUri, currentIndex = 0, allowsAiMetadata = allowsAiMetadata)
         persistState()
         refreshCatalog()
@@ -85,7 +88,8 @@ class LocalFolderMusicSource(
         persistState()
     }
 
-    fun refreshCatalog() {
+    @Synchronized fun refreshCatalog() {
+        order = emptyList()
         val uri = folderState.treeUri
         if (uri.isBlank()) {
             tracks = emptyList()
@@ -105,10 +109,36 @@ class LocalFolderMusicSource(
         trackStartedAtMs = clock.epochMillis()
     }
 
-    fun advanceNext(): LocalAudioTrack? {
+    @Volatile private var order: List<Int> = emptyList()
+
+    @Volatile private var repeating = false
+    val repeatOne get() = repeating
+
+    @Synchronized fun setShuffle(enabled: Boolean) {
+        val current = folderState.currentIndex
+        order = if (enabled && tracks.size > 1)listOf(current) + (tracks.indices - current).shuffled() else emptyList()
+    }
+
+    fun setRepeatOne(enabled: Boolean) {
+        repeating = enabled
+    }
+
+    private fun adjacent(step: Int): Int {
+        val sequence = order
+        val current = folderState.currentIndex
+        if (sequence.isEmpty())return Math.floorMod(current + step, tracks.size)
+        return sequence[Math.floorMod(sequence.indexOf(current) + step, sequence.size)]
+    }
+
+    fun advanceNext() = move(1)
+
+    fun advancePrevious() = move(-1)
+
+    @Synchronized private fun move(step: Int): LocalAudioTrack? {
         if (tracks.isEmpty()) return null
-        val nextIndex = (folderState.currentIndex + 1) % tracks.size
+        val nextIndex = adjacent(step)
         folderState = folderState.copy(currentIndex = nextIndex)
+        position = null
         trackStartedAtMs = clock.epochMillis()
         persistState()
         return tracks[nextIndex]
@@ -140,23 +170,26 @@ class LocalFolderMusicSource(
             durationMs = item.durationMs,
             progressMs = position ?: elapsed,
             isPlaying = playing,
+            shuffle = order.isNotEmpty(),
+            repeatMode = if (repeatOne)"track" else "context",
             contextUri = folderState.treeUri,
         )
     }
 
-    override suspend fun nextInQueue(): TrackInfo? {
-        if (tracks.size < 2) return null
-        val next = tracks[(folderState.currentIndex + 1) % tracks.size]
-        return TrackInfo(
-            id = next.uri,
-            name = next.title,
-            artist = next.artist,
-            durationMs = next.durationMs,
-            progressMs = 0L,
-            isPlaying = false,
-            contextUri = folderState.treeUri,
-        )
-    }
+    override suspend fun nextInQueue(): TrackInfo? =
+        synchronized(this) {
+            if (tracks.size < 2) return null
+            val next = tracks[if (repeatOne)folderState.currentIndex else adjacent(1)]
+            return TrackInfo(
+                id = next.uri,
+                name = next.title,
+                artist = next.artist,
+                durationMs = next.durationMs,
+                progressMs = 0L,
+                isPlaying = false,
+                contextUri = folderState.treeUri,
+            )
+        }
 
     override suspend fun playContext(uri: String?): Boolean {
         if (!uri.isNullOrBlank() && uri != folderState.treeUri) {

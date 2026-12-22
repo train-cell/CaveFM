@@ -46,6 +46,7 @@ import com.cavefm.ui.viewmodel.StationUiState
     onTint: (Color) -> Unit = {},
     onSkip: () -> Unit = {},
     onRoute: () -> Unit = {},
+    onMusic: (com.cavefm.music.PlaybackCommand) -> Unit = {},
 ) {
     val track = state.currentTrack
     StageHeader(settings, state, time)
@@ -77,6 +78,7 @@ import com.cavefm.ui.viewmodel.StationUiState
                 StageTitle(state, settings)
 
                 if (track != null && !state.outputLost && state.speaking == null)ProgressRail(track, progress)
+                if (!state.outputLost && state.speaking == null) MusicControls(state, settings.musicSource, send = onMusic)
                 state.speaking?.let { cue ->
                     Text("«" + cue.transcript + "»", maxLines = 4, overflow = TextOverflow.Ellipsis)
                     OutlinedButton(onClick = onSkip) { Text(stringResource(R.string.skip_break)) }

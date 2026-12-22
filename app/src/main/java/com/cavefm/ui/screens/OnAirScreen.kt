@@ -74,6 +74,7 @@ import java.time.format.DateTimeFormatter
     onOpenSpotify: () -> Unit,
     onSetup: () -> Unit,
     onSelectMood: ((com.cavefm.radio.StationMoodPreset) -> Unit)? = null,
+    onUndoMood: (() -> Unit)? = null,
     quietRemaining: () -> Long = { 0L },
     pipeline: com.cavefm.radio.PipelineStepperState = com.cavefm.radio.PipelineStepperState(),
     onStartSleepTimer: ((Int) -> Unit)? = null,
@@ -115,6 +116,7 @@ import java.time.format.DateTimeFormatter
             settings.formatClock.pregenTriggerRatio,
             pendingShoutouts,
             onOpenSpotify,
+            settings.musicSource,
         )
         return
     }
@@ -142,6 +144,7 @@ import java.time.format.DateTimeFormatter
             { tint = it },
             vm::skip,
             { confirm = true },
+            vm::playback,
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedButton(onClick = {
@@ -194,6 +197,7 @@ import java.time.format.DateTimeFormatter
         }
         onSelectMood?.let { pickMood ->
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                onUndoMood?.let { undo -> CaveChip(stationCopy("Αναίρεση αλλαγής", "Undo mood"), false, undo) }
                 com.cavefm.radio.StationMoodPreset.entries.forEach { preset ->
                     CaveChip(preset.title, settings.activeMoodPreset == preset.name) { pickMood(preset) }
                 }
