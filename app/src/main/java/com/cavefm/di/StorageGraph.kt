@@ -38,7 +38,7 @@ class StorageGraph(
     val db: CaveFmDatabase =
         Room
             .databaseBuilder(context, CaveFmDatabase::class.java, CaveFmDatabase.NAME)
-            .addMigrations(CaveFmDatabase.UPGRADE_1_2)
+            .addMigrations(CaveFmDatabase.UPGRADE_1_2, CaveFmDatabase.UPGRADE_2_3)
             .setJournalMode(androidx.room.RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
             .build()
     val personaRepo = PersonaRepository(db.personaDao())
@@ -57,6 +57,7 @@ class StorageGraph(
             runCatching { ZoneId.of(settingsRepo.settings.value.timezone) }.getOrDefault(ZoneId.of("UTC")),
         )
     val moodReducer = com.cavefm.radio.MoodMacroReducer()
+    val listenerFeedback = com.cavefm.radio.ListenerFeedbackStore(prefsStore, clock)
 
     fun syncRedactorSecrets() {
         secureStorage.allSecrets().forEach { redactor.register(it) }

@@ -34,7 +34,7 @@ class LanRemoteAndCallInTest {
                 },
                 commandHandler = { cmd, payload ->
                     received += "$cmd:$payload"
-                    true
+                    "queued"
                 },
             )
         assertFalse(server.isRunning)

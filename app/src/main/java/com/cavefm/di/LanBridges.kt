@@ -38,18 +38,21 @@ class LanBridges(
         try {
             while (true) {
                 val s = storage.settingsRepo.settings.value
-                val next = if (s.lanMetricsEnabled || s.couchRemoteEnabled)runCatching { wifi() }.getOrNull() else null
+                // NEW-16: Strict offline mode keeps ALL LAN bridges closed immediately.
+                val allowMetrics = s.lanMetricsEnabled && !s.offlineStrict
+                val allowRemote = s.couchRemoteEnabled && !s.offlineStrict
+                val next = if (allowMetrics || allowRemote) runCatching { wifi() }.getOrNull() else null
                 val changed = next != address.value
-                if (metrics.isRunning && (changed || !s.lanMetricsEnabled))metrics.stop()
-                if (remote.isRunning && (changed || !s.couchRemoteEnabled))remote.stop()
+                if (metrics.isRunning && (changed || !allowMetrics)) metrics.stop()
+                if (remote.isRunning && (changed || !allowRemote)) remote.stop()
                 if (next != null) {
-                    if (s.lanMetricsEnabled && !metrics.isRunning) {
+                    if (allowMetrics && !metrics.isRunning) {
                         runCatching {
-                            if (storage.secureStorage.lanMetricsToken.isBlank())rotateToken(true)
+                            if (storage.secureStorage.lanMetricsToken.isBlank()) rotateToken(true)
                             metrics.start(next)
                         }
                     }
-                    if (s.couchRemoteEnabled && !remote.isRunning)runCatching { remote.start(next) }
+                    if (allowRemote && !remote.isRunning) runCatching { remote.start(next) }
                 }
                 address.value = next
                 remoteReady.value = remote.isRunning

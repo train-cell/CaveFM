@@ -13,8 +13,12 @@ data class ShiftReport(
     val originalAired: Int,
     val fallbackAired: Int,
     val missedBreaks: Int,
+    /** FIX-13: user/action cancellations, separate from technical failures. */
+    val cancelledBreaks: Int,
     val maxLatencyMs: Long?,
     val gapMinutes: Long,
+    val fallbackPrepared: Int = fallbackAired,
+    val fallbackCancelled: Int = 0,
 )
 
 data class WeeklyWrapped(
@@ -25,10 +29,15 @@ data class WeeklyWrapped(
     val fastestModel: String,
     val avgTempC: Float?,
     val topArtists: List<String>,
+    /** FIX-20: explicit count and duration of sampling gaps so observed hours are honest. */
+    val gapCount: Int = 0,
+    val gapMinutes: Long = 0L,
 )
 
-/** Gap-aware overnight shift report (`A20`) and local weekly digest (`TEL-12`). */
+/** Gap-aware overnight shift report (`A20`, FIX-13) and local weekly digest (`TEL-12`, FIX-20). */
 object ShiftAndWeeklyDigest {
+    private const val MAX_CONTIGUOUS_STEP_MS = 30 * 60_000L
+
     fun shiftReport(
         events: List<BreakEvent>,
         samples: List<TelemetrySampleEntity>,
@@ -36,27 +45,47 @@ object ShiftAndWeeklyDigest {
         toMs: Long,
     ): ShiftReport {
         val window = events.filter { it.automatic && it.startedMs in fromMs..toMs }
-        val original = window.count { it.status == "aired" && it.source != "fallback" }
-        val fallback = window.count { it.status == "aired" && it.source == "fallback" }
-        val missed = window.count { it.status !in setOf("planned", "armed", "playing", "aired") }
+        val metrics = DeliveryMetrics.from(window)
         val maxLat = window.mapNotNull { e -> e.readyMs?.minus(e.startedMs)?.takeIf { it >= 0 } }.maxOrNull()
         val sortedSamples = samples.filter { it.sampledAtEpochMs in fromMs..toMs }.sortedBy { it.sampledAtEpochMs }
         var gapMs = 0L
         for (i in 1 until sortedSamples.size) {
             val dt = sortedSamples[i].sampledAtEpochMs - sortedSamples[i - 1].sampledAtEpochMs
-            if (dt > 30 * 60_000L) gapMs += dt
+            if (dt > MAX_CONTIGUOUS_STEP_MS) gapMs += dt
         }
-        return ShiftReport(window.size, original, fallback, missed, maxLat, gapMs / 60_000L)
+        return ShiftReport(
+            scheduledBreaks = window.size,
+            originalAired = metrics.original,
+            fallbackAired = metrics.fallback,
+            missedBreaks = metrics.failed,
+            cancelledBreaks = metrics.cancelled,
+            maxLatencyMs = maxLat,
+            gapMinutes = gapMs / 60_000L,
+            fallbackPrepared = metrics.fallbackPrepared,
+            fallbackCancelled = metrics.fallbackCancelled,
+        )
     }
 
     fun weeklyWrapped(
         logs: List<BroadcastLogEntity>,
         samples: List<TelemetrySampleEntity>,
     ): WeeklyWrapped {
-        val serviceHours =
-            samples.map { it.sampledAtEpochMs }.sorted().zipWithNext().sumOf { (a, b) ->
-                (b - a).takeIf { it <= 30 * 60000L } ?: 0L
-            } / 3600000f
+        val times = samples.map { it.sampledAtEpochMs }.sorted()
+        var activeMs = 0L
+        var gapCount = 0
+        var gapMs = 0L
+        for (i in 1 until times.size) {
+            val dt = times[i] - times[i - 1]
+            when {
+                dt < 0L -> Unit
+                dt <= MAX_CONTIGUOUS_STEP_MS -> activeMs += dt
+                else -> {
+                    gapCount++
+                    gapMs += dt
+                }
+            }
+        }
+        val serviceHours = activeMs / 3_600_000f
         val voiceSec = logs.sumOf { it.durationSec.toDouble() }.toFloat()
         val topDj =
             logs
@@ -86,7 +115,7 @@ object ShiftAndWeeklyDigest {
                 .sortedByDescending { it.value }
                 .take(5)
                 .map { it.key }
-        return WeeklyWrapped(serviceHours, voiceSec, logs.size, topDj, fastest, avgTemp, artists)
+        return WeeklyWrapped(serviceHours, voiceSec, logs.size, topDj, fastest, avgTemp, artists, gapCount, gapMs / 60_000L)
     }
 }
 
@@ -98,7 +127,8 @@ data class IssueDiagnosticsBundle(
 /** Allowlisted issue diagnostics export with preview & zero PII/coordinates/tokens (`A27`). */
 object IssueDiagnosticsBuilder {
     private val emailRegex = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
-    private val queryRegex = Regex("(query|q)=[^&\\s]+", RegexOption.IGNORE_CASE)
+    private val queryRegex = Regex("(query|q|ticket|token|key)=[^&\\s]+", RegexOption.IGNORE_CASE)
+    private val urlRegex = Regex("https?://[^\\s]+", RegexOption.IGNORE_CASE)
 
     fun build(
         appVersion: String,
@@ -112,7 +142,10 @@ object IssueDiagnosticsBuilder {
         val scrubbedLogs =
             if (includeLogs) {
                 recentLogs.takeLast(40).map { line ->
-                    queryRegex.replace(emailRegex.replace(redactor.redact(line), "[email]"), "$1=[redacted]")
+                    var s = redactor.redact(line)
+                    s = urlRegex.replace(s, "[url]")
+                    s = emailRegex.replace(s, "[email]")
+                    queryRegex.replace(s, "$1=[redacted]")
                 }
             } else {
                 emptyList()
@@ -121,11 +154,20 @@ object IssueDiagnosticsBuilder {
             buildString {
                 appendLine("CaveFM Diagnostics (allowlisted, zero PII/secrets/coordinates)")
                 appendLine("version=$appVersion source=${sourceType.name} lang=${settings.language.name} tz=${settings.timezone}")
-                appendLine("hits=${snapshot.pregenHits} missed=${snapshot.pregenMissedDeadlines} fallbacks=${snapshot.offlineFallbacks}")
+                appendLine(
+                    "hits=${snapshot.pregenHits} missed=${snapshot.pregenMissedDeadlines} " +
+                        "fallbacks_aired=${snapshot.offlineFallbacksAired} fallbacks_prepared=${snapshot.offlineFallbacks} " +
+                        "fallbacks_cancelled=${snapshot.offlineFallbacksCancelled}",
+                )
                 appendLine("llm_p95=${snapshot.llm.p95}ms tts_p95=${snapshot.tts.p95}ms dsp_p95=${snapshot.dsp.p95}ms")
                 appendLine(
-                    "temp=${snapshot.device.batteryTempC}C disk=${snapshot.device.diskFreeMb}MB uptime=${snapshot.device.uptimeSec}s",
+                    "temp=${snapshot.device.batteryTempC}C disk=${snapshot.device.diskFreeMb}MB " +
+                        "rss=${snapshot.device.memoryRssMb}MB heap=${snapshot.device.heapMb}MB " +
+                        "process_uptime=${snapshot.device.uptimeSec}s broadcast=${snapshot.broadcastUptimeSec}s",
                 )
+                if (snapshot.queueDrops.isNotEmpty()) {
+                    appendLine("queue_drops=${snapshot.queueDrops}")
+                }
                 if (scrubbedLogs.isNotEmpty()) {
                     appendLine("--- redacted_logs (${scrubbedLogs.size}) ---")
                     scrubbedLogs.forEach { appendLine(it) }

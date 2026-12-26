@@ -48,8 +48,10 @@ import com.cavefm.ui.viewmodel.StationUiState
         }
         return
     }
-    if (source != "SPOTIFY" && source != "LOCAL_FOLDER")return
+    if (source != "SPOTIFY" && source != "LOCAL_FOLDER") return
     val current = state.currentTrack
+    // FIX-06: hide dead disabled transport controls when no source is active yet.
+    if (current == null && state.phase == DirectorPhase.STOPPED) return
     val enabled = !state.playbackPending && !state.outputLost && state.phase != DirectorPhase.STOPPED && state.phase != DirectorPhase.ON_AIR
     val local = source == "LOCAL_FOLDER"
     val play = current?.isPlaying != true

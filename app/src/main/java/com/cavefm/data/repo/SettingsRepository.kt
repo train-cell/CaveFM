@@ -49,7 +49,7 @@ class SettingsRepository(
         _settings.value = next
     }
 
-    fun exportJson(): String = json.encodeToString(StationSettings.serializer(), _settings.value)
+    fun exportJson(): String = SettingsTransfer.exportPrivateBackup(_settings.value)
 
     fun diff(candidate: StationSettings): Map<String, Pair<String, String>> {
         val full = Json { encodeDefaults = true }
@@ -60,35 +60,15 @@ class SettingsRepository(
         return b.keys.filter { a[it] != b[it] }.associateWith { a[it].toString() to b[it].toString() }
     }
 
-    fun preview(payload: String): StationSettings? =
-        runCatching {
-            require(payload.length in 2..262144)
-            val s = json.decodeFromString(StationSettings.serializer(), payload)
-            java.time.ZoneId.of(s.timezone)
-            require(s.stationName.isNotBlank() && s.lat in -90.0..90.0 && s.lon in -180.0..180.0)
-            require(s.rssFeeds.size <= 32 && s.rssFeeds.all { it.startsWith("https://") && java.net.URI(it).host != null })
-            require(s.llmModels.isNotEmpty() && s.ttsModels.isNotEmpty())
-            require((s.llmModels + s.ttsModels).all { it.isNotBlank() && it.length <= 160 })
-            with(s.formatClock) {
-                require(pollIntervalSec in 1..120 && minTrackDurationSec in 1..3600)
-                require(djBreakMinTracks in 1..djBreakMaxTracks && djBreakMaxTracks in 1..100)
-                require(stingerEveryNTracks in 1..100 && skitEveryNTracks in 1..100)
-                require(multiSpeakerEveryNBreaks in 1..100 && newsBulletinIntervalMin in 1..1440)
-                require(minScriptWords in 1..maxScriptWords && maxScriptWords in 1..500 && maxMultiSpeakerWords in 1..500)
-                require(antiRepetitionHistory in 0..100)
-            }
-            require(s.audio.cacheMaxFiles in 1..500 && s.audio.cacheMaxAgeHours in 1..720)
-            require(s.audio.voiceGainDb in -12f..12f && s.audio.bedDuckDb in -60f..0f)
-            // A station preset cannot redirect stored credentials or opt in to external services.
-            val current = settings.value
-            s.copy(
-                localLanAi = current.localLanAi,
-                lanMetricsEnabled = current.lanMetricsEnabled,
-                webhookEnabled = current.webhookEnabled,
-                couchRemoteEnabled = current.couchRemoteEnabled,
-                automationEnabled = current.automationEnabled,
-            )
-        }.getOrNull()
+    fun preview(payload: String): StationSettings? = SettingsTransfer.mergePreview(settings.value, payload)
+
+    fun skippedLocalFields(payload: String): List<String> = SettingsTransfer.skippedLocalFields(payload)
+
+    /**
+     * FIX-12: shared community preset using explicit allowlist schema [SharedStationPreset].
+     * Strips URLs, coordinates, LAN hosts, personal instructions, local sources and opt-in flags.
+     */
+    fun exportPresetJson(): String = SettingsTransfer.exportSharedPreset(_settings.value)
 
     fun importJson(payload: String): Boolean {
         val parsed = preview(payload) ?: return false

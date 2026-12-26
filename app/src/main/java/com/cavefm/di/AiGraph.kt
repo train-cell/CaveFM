@@ -25,6 +25,7 @@ class AiGraph(
     private val http: OkHttpClient,
     private val clock: TimeProvider,
     private val telemetry: TelemetryCollector,
+    private val bedDuckFor: () -> Float = { storage.settingsRepo.settings.value.audio.bedDuckDb },
 ) {
     private val prompts = PromptBuilder()
     val ttsClient = GeminiTtsClient(http)
@@ -39,7 +40,15 @@ class AiGraph(
         ScriptGenerator(GeminiLlmClient(http), router, prompts, clock, storage.logger)
         private set
 
-    val voices = com.cavefm.brain.VoicePipeline(ttsClient, { router }, { buildProviderRegistry() }, clock, storage.synthesisBudget)
+    val voices =
+        com.cavefm.brain.VoicePipeline(
+            ttsClient,
+            { router },
+            { buildProviderRegistry() },
+            clock,
+            storage.synthesisBudget,
+            offlineStrict = { storage.settingsRepo.settings.value.offlineStrict },
+        )
     val breakFactory =
         LiveBreakFactory(
             scriptGenerator,
@@ -52,6 +61,7 @@ class AiGraph(
             storage.logger,
             voices = voices,
             localRegistryProvider = { buildProviderRegistry() },
+            bedDuckDbFor = bedDuckFor,
         )
 
     val assetFactory =
@@ -71,8 +81,10 @@ class AiGraph(
             clock = clock,
             routerProvider = { router },
             bedGain = { storage.settingsRepo.settings.value.audio.bedDuckDb },
+            budget = storage.synthesisBudget,
             voices = voices,
             lan = { storage.settingsRepo.settings.value.localLanAi },
+            offlineStrict = { storage.settingsRepo.settings.value.offlineStrict },
         )
 
     private fun buildRouter(): GeminiRouter {
@@ -84,7 +96,7 @@ class AiGraph(
             clock,
             observer =
                 com.cavefm.telemetry.ProviderObserver(storage.scoreboard) {
-                    storage.requests.trySend(it)
+                    if (storage.requests.trySend(it).isFailure) telemetry.recordQueueDrop("requests")
                 },
         ).apply {
             restoreState(storage.routerStateStore.load())
@@ -123,7 +135,7 @@ class AiGraph(
 
     suspend fun verifyGeminiKeys(): List<KeyVerifyResult> {
         val s = storage.settingsRepo.settings.value
-        if (!s.localLanAi.permitsCloud)return emptyList()
+        if (s.offlineStrict || !s.localLanAi.permitsCloud) return emptyList()
         val configured = (s.llmModels + s.ttsModels).distinct()
         val results = keyVerifier.verifyKeys(keySlots(), configured)
         val live = results.firstOrNull { it.ok }?.availableModels.orEmpty()

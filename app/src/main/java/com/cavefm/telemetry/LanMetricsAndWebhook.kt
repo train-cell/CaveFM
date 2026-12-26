@@ -134,6 +134,8 @@ class OutboundHealthWebhook(
     private val urlProvider: () -> String,
     private val tokenProvider: () -> String,
     private val intervalMs: Long = 5 * 60_000L,
+    // FIX-14: the webhook body carries the same per-source state as /healthz.
+    private val readinessProvider: () -> StationReadiness? = { null },
 ) {
     private val client: OkHttpClient =
         http
@@ -152,22 +154,50 @@ class OutboundHealthWebhook(
         settings: StationSettings,
         alerts: List<StationAlert>,
     ): Boolean {
-        if (!enabled) return false
+        if (!enabled || settings.offlineStrict) return false
         val url = urlProvider().trim()
         if (url.isBlank()) return false
         val now = clock.epochMillis()
+        val readiness = readinessProvider()
+        val readinessFault =
+            readiness
+                ?.takeIf { it.status == ReadinessStatus.DEGRADED || it.status == ReadinessStatus.STOPPED }
+                ?.let { "readiness:${it.status.name}:${it.cause.orEmpty()}" }
         val critical =
-            alerts
-                .filter { it is StationAlert.ThermalCritical || it is StationAlert.SpotifyReauthRequired }
-                .joinToString(",") { it::class.simpleName.orEmpty() }
+            (
+                alerts
+                    .filter {
+                        it is StationAlert.ThermalCritical ||
+                            it is StationAlert.SpotifyReauthRequired ||
+                            it is StationAlert.BluetoothDisconnected ||
+                            it is StationAlert.AllProvidersExhausted
+                    }.map { it::class.simpleName.orEmpty() } + listOfNotNull(readinessFault)
+            ).distinct()
+                .sorted()
+                .joinToString(",")
                 .ifBlank { null }
-        val criticalChanged = critical != null && critical != lastCriticalKey
+        val enteredAlert = critical != null && critical != lastCriticalKey
+        val recovered = critical == null && lastCriticalKey != null
         val periodicDue = lastSentMs == 0L || now - lastSentMs >= intervalMs
-        if (!criticalChanged && !periodicDue) {
-            if (critical == null) lastCriticalKey = null
+        if (!enteredAlert && !recovered && !periodicDue) {
             return false
         }
-        val payload = DiagnosticsExporter.redactedJson(snapshot, settings, redactor)
+        val transition =
+            when {
+                enteredAlert -> "alert"
+                recovered -> "recovered"
+                else -> "heartbeat"
+            }
+        val payload =
+            DiagnosticsExporter.redactedJson(
+                snapshot = snapshot,
+                settings = settings,
+                redactor = redactor,
+                readiness = readiness,
+                alerts = alerts,
+                transition = transition,
+                timestampMs = now,
+            )
         val ok =
             withContext(Dispatchers.IO) {
                 runCatching {

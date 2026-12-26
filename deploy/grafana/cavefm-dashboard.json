@@ -2,7 +2,7 @@
   "title": "CaveFM Home-Lab Radio Appliance",
   "uid": "cavefm-homelab-v2",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "30s",
   "panels": [
     {
@@ -33,26 +33,41 @@
       "targets": [
         { "expr": "cavefm_llm_latency_p95_ms", "legendFormat": "LLM p95", "refId": "A" },
         { "expr": "cavefm_tts_latency_p95_ms", "legendFormat": "TTS p95", "refId": "B" },
-        { "expr": "cavefm_dsp_latency_p95_ms", "legendFormat": "DSP p95", "refId": "C" }
+        { "expr": "cavefm_dsp_latency_p95_ms", "legendFormat": "DSP p95", "refId": "C" },
+        { "expr": "cavefm_auto_pregen_latency_p95_ms", "legendFormat": "Auto Pre-Gen p95", "refId": "D" }
       ]
     },
     {
       "id": 5,
       "type": "timeseries",
-      "title": "Breaks Aired & Offline Fallbacks",
+      "title": "Breaks Aired & Fallback Lifecycle",
       "targets": [
         { "expr": "cavefm_breaks_aired_total", "legendFormat": "{{segment}}", "refId": "A" },
-        { "expr": "cavefm_offline_fallbacks_total", "legendFormat": "Fallbacks", "refId": "B" },
-        { "expr": "cavefm_pregen_missed_total", "legendFormat": "Missed Deadlines", "refId": "C" }
+        { "expr": "cavefm_offline_fallbacks_aired_total", "legendFormat": "Fallbacks Aired", "refId": "B" },
+        { "expr": "cavefm_offline_fallbacks_prepared_total", "legendFormat": "Fallbacks Prepared", "refId": "C" },
+        { "expr": "cavefm_offline_fallbacks_cancelled_total", "legendFormat": "Fallbacks Cancelled", "refId": "D" },
+        { "expr": "cavefm_pregen_missed_total", "legendFormat": "Missed Deadlines", "refId": "E" }
       ]
     },
     {
       "id": 6,
       "type": "stat",
-      "title": "Free Disk (MB) & Uptime (s)",
+      "title": "Disk (MB), Process & Broadcast Uptime (s)",
       "targets": [
         { "expr": "cavefm_device_disk_free_mb", "legendFormat": "Free Disk MB", "refId": "A" },
-        { "expr": "cavefm_uptime_seconds", "legendFormat": "Uptime s", "refId": "B" }
+        { "expr": "cavefm_uptime_seconds", "legendFormat": "Process Uptime s", "refId": "B" },
+        { "expr": "cavefm_broadcast_uptime_seconds", "legendFormat": "Broadcast Uptime s", "refId": "C" },
+        { "expr": "cavefm_confirmed_playback_seconds", "legendFormat": "Confirmed Playback s", "refId": "D" }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Memory (RSS vs Heap MB) & Queue Drops",
+      "targets": [
+        { "expr": "cavefm_process_rss_mb", "legendFormat": "Process RSS MB", "refId": "A" },
+        { "expr": "cavefm_process_heap_mb", "legendFormat": "JVM+Native Heap MB", "refId": "B" },
+        { "expr": "cavefm_telemetry_queue_drops_total", "legendFormat": "Drops ({{queue}})", "refId": "C" }
       ]
     }
   ]

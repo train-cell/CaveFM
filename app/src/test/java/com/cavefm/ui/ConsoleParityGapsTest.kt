@@ -153,6 +153,7 @@ class ConsoleParityGapsTest {
         val h = Harness()
         renderAir(h)
         compose.onNodeWithText("Start station").press()
+        compose.onNodeWithText("Console").press()
 
         compose.onNodeWithText("Force break").press()
         compose.onNodeWithText("Stinger").press()
@@ -192,6 +193,7 @@ class ConsoleParityGapsTest {
     fun broadcasterStripLocksOverrideAndKioskDoubleTapExits() {
         val h = Harness()
         renderAir(h)
+        compose.onNodeWithText("Console").press()
         compose.onNodeWithText("Echo").press()
         assertEquals("Echo", h.vm.state.value.broadcasterOverride)
         assertEquals(StationCommand.BROADCASTER, h.commands.last())

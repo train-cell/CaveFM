@@ -39,6 +39,7 @@ class CaveFmService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var wakeLock: PowerManager.WakeLock? = null
     private var noisyRegistered = false
+    private var mediaControl: MediaSessionControl? = null
 
     private val noisyReceiver =
         object : BroadcastReceiver() {
@@ -47,9 +48,9 @@ class CaveFmService : Service() {
                 intent: Intent,
             ) {
                 if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
-                    container.director.setOutputLost(true)
                     container.recordBluetoothDisconnected()
-                    serviceScope.launch { container.radio.transport.pause() }
+                    container.director.setOutputLost(true)
+                    serviceScope.launch { container.radio.transport.pauseForOutputLoss() }
                     container.logger.w("Bluetooth/audio output became noisy — halted active voice playback")
                 }
             }
@@ -82,10 +83,33 @@ class CaveFmService : Service() {
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         noisyRegistered = true
+        mediaControl =
+            MediaSessionControl(
+                context = this,
+                scope = serviceScope,
+                onCommand = { cmd -> container.radio.transport.let { t -> serviceScope.launch { t.control(cmd) } } },
+                onStopStation = { stop(this@CaveFmService) },
+            )
         serviceScope.launch {
-            container.director.state
-                .distinctUntilChangedBy { listOf(it.phase, it.activePersona?.name, it.currentTrack?.id, it.muted, it.outputLost) }
-                .collect { state -> updateNotification(state) }
+            kotlinx.coroutines.flow
+                .combine(
+                    container.director.state.distinctUntilChangedBy {
+                        listOf(it.phase, it.activePersona?.name, it.currentTrack?.id, it.currentTrack?.isPlaying, it.muted, it.outputLost)
+                    },
+                    container.settingsRepo.settings.distinctUntilChangedBy { it.lockScreenHideTitles },
+                ) { state, settings -> state to settings.lockScreenHideTitles }
+                .collect { (state, hideTitles) ->
+                    val ownSession =
+                        state.phase != DirectorPhase.STOPPED &&
+                            container.radio.musicSource.type == com.cavefm.radio.MusicSourceType.LOCAL_FOLDER
+                    if (ownSession) {
+                        mediaControl?.ensure()
+                        mediaControl?.update(state, hideTitles)
+                    } else {
+                        mediaControl?.release()
+                    }
+                    updateNotification(state, ownSession, hideTitles)
+                }
         }
         serviceScope.launch {
             val timer = container.storage.scheduleController
@@ -110,22 +134,18 @@ class CaveFmService : Service() {
         serviceScope.launch(Dispatchers.IO) {
             while (true) {
                 try {
-                    val db = container.db
-                    val cutoff = container.clock.epochMillis() - 30L * 86_400_000
                     container.director.maintain()
-                    db.broadcastLogDao().pruneOlderThan(cutoff)
-                    db.telemetrySampleDao().pruneOlderThan(cutoff)
-                    db.usedHeadlineDao().pruneOlderThan(cutoff)
-                    db.shoutoutDao().deleteConsumed()
-                    db.ledger().pruneEvents(cutoff)
-                    db.ledger().pruneRequests(cutoff)
-                    db.query("PRAGMA wal_checkpoint(PASSIVE)", emptyArray()).use { it.moveToFirst() }
+                    com.cavefm.di.EventPersistence.pruneAll(
+                        container.db,
+                        container.clock.epochMillis(),
+                        container.settingsRepo.settings.value.historyRetentionDays,
+                    )
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (_: Exception) {
                     container.logger.w("Maintenance failed")
                 }
-                kotlinx.coroutines.delay(3600000L)
+                kotlinx.coroutines.delay(3_600_000L)
             }
         }
     }
@@ -146,6 +166,7 @@ class CaveFmService : Service() {
         val stopped = container.director.state.value.phase == DirectorPhase.STOPPED
         if (cmd == null || cmd == StationCommand.STOP || (stopped && cmd != StationCommand.START)) {
             if (cmd == StationCommand.STOP) {
+                container.clearOutputResume()
                 container.radio.transport.stop()
                 container.director.stop()
             }
@@ -171,6 +192,8 @@ class CaveFmService : Service() {
         container.radio.transport.stop()
         container.storage.scheduleController.sleep(0)
         serviceScope.cancel()
+        mediaControl?.release()
+        mediaControl = null
         if (noisyRegistered) {
             runCatching { unregisterReceiver(noisyReceiver) }
             noisyRegistered = false
@@ -184,14 +207,24 @@ class CaveFmService : Service() {
     private fun buildNotification(
         title: String,
         subtitle: String?,
+        ownMediaSession: Boolean = false,
+        hideTitles: Boolean = false,
     ): Notification {
-        val open =
-            PendingIntent.getActivity(
-                this,
-                0,
-                Intent(this, MainActivity::class.java),
-                PendingIntent.FLAG_IMMUTABLE,
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val mc = mediaControl
+        if (mc != null) {
+            return mc.buildServiceNotification(
+                title,
+                subtitle,
+                identity(),
+                ownMediaSession,
+                hideTitles,
+                open,
+                action(ACTION_FORCE_BREAK),
+                action(ACTION_TOGGLE_MUTE),
+                action(ACTION_STOP),
             )
+        }
         return NotificationCompat
             .Builder(this, CaveFmApp.CHANNEL_RADIO)
             .setSmallIcon(R.drawable.ic_station)
@@ -200,9 +233,6 @@ class CaveFmService : Service() {
             .setContentIntent(open)
             .setOngoing(true)
             .setSilent(true)
-            .addAction(0, getString(R.string.notification_action_force_break), action(ACTION_FORCE_BREAK))
-            .addAction(0, getString(R.string.notification_action_mute), action(ACTION_TOGGLE_MUTE))
-            .addAction(0, getString(R.string.notification_action_stop), action(ACTION_STOP))
             .build()
     }
 
@@ -218,27 +248,18 @@ class CaveFmService : Service() {
         container.settingsRepo.settings.value
             .let { it.stationName + " " + it.frequency }
 
-    private fun updateNotification(state: DirectorState) {
-        val dj = state.activePersona?.name ?: "Cave FM"
-        val phase =
-            when (state.phase) {
-                DirectorPhase.ON_AIR -> "ON AIR"
-                DirectorPhase.ARMED -> "ARMED"
-                DirectorPhase.PRE_GENERATING -> "PRE-GEN"
-                DirectorPhase.MONITORING -> "MONITORING"
-                DirectorPhase.STOPPED -> "STOPPED"
-            }
-        val title = identity() + " — $phase [$dj]"
-        val subtitle =
-            if (state.outputLost) {
-                "Output disconnected"
-            } else if (state.muted) {
-                "AI Breaks Muted"
-            } else {
-                state.currentTrack?.displayName
-                    ?: "Waiting"
-            }
-        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(title, subtitle))
+    private fun updateNotification(
+        state: DirectorState,
+        ownMediaSession: Boolean = false,
+        hideTitles: Boolean = container.settingsRepo.settings.value.lockScreenHideTitles,
+    ) {
+        val (title, subtitle) =
+            mediaControl?.formatTitleAndSubtitle(identity(), state, hideTitles)
+                ?: (identity() to getString(R.string.station_frequency))
+        getSystemService(NotificationManager::class.java).notify(
+            NOTIFICATION_ID,
+            buildNotification(title, subtitle, ownMediaSession, hideTitles),
+        )
     }
 
     companion object {

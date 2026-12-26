@@ -64,8 +64,20 @@ interface ShoutoutDao {
     @Query("SELECT * FROM shoutout_queue WHERE consumed = 0 ORDER BY priority DESC, createdAtEpochMs, id")
     fun observePending(): Flow<List<ShoutoutEntity>>
 
+    @Query("SELECT * FROM shoutout_queue WHERE requestId = :requestId LIMIT 1")
+    suspend fun findByRequestId(requestId: String): ShoutoutEntity?
+
+    @Query("SELECT * FROM shoutout_queue WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): ShoutoutEntity?
+
     @Query("UPDATE shoutout_queue SET consumed = 1 WHERE id = :id")
     suspend fun markConsumed(id: Long)
+
+    @Query("DELETE FROM shoutout_queue WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("UPDATE shoutout_queue SET failure = NULL WHERE id = :id")
+    suspend fun clearFailure(id: Long)
 
     @Query("DELETE FROM shoutout_queue WHERE consumed = 1")
     suspend fun deleteConsumed()

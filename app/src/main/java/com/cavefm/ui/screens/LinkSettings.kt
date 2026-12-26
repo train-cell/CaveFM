@@ -79,6 +79,34 @@ import kotlinx.coroutines.delay
                         graph.couchRemoteServer.revokeAllTokens()
                         link = ""
                     }) { Text("Revoke all remotes") }
+                    // NEW-15: Separate text-only guest token pairing & revoke, only when enabled.
+                    if (s.guestDedicationsEnabled) {
+                        var guestLink by remember(ip, ready) { mutableStateOf("") }
+                        Row {
+                            Button(onClick = {
+                                val pair = graph.couchRemoteServer.issueGuestToken()
+                                guestLink = "http://$ip:10881/#${pair.token}"
+                            }) { Text(stationCopy("Ζεύξη επισκέπτη (κείμενο)", "Pair guest (text-only)")) }
+                            TextButton(onClick = {
+                                graph.couchRemoteServer.revokeGuestTokens()
+                                guestLink = ""
+                            }) { Text(stationCopy("Ανάκληση επισκεπτών", "Revoke guests")) }
+                        }
+                        if (guestLink.isNotEmpty()) {
+                            val gqr = remember(guestLink) { SimpleQrMatrix.encode(guestLink) }
+                            Canvas(Modifier.size(190.dp).semantics { contentDescription = "Guest pairing QR" }) {
+                                drawRect(Color.White)
+                                val step = kotlin.math.floor(size.minDimension / (gqr.size + 8))
+                                val margin = (size.minDimension - step * gqr.size) / 2
+                                gqr.forEachIndexed { r, row ->
+                                    row.forEachIndexed { c, cell ->
+                                        if (cell) drawRect(Color.Black, Offset(margin + c * step, margin + r * step), Size(step, step))
+                                    }
+                                }
+                            }
+                            SelectionContainer { Text(guestLink, fontFamily = FontFamily.Monospace) }
+                        }
+                    }
                 } else {
                     Text("Remote offline")
                 }

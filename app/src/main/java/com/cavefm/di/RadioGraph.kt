@@ -39,9 +39,24 @@ class RadioGraph(
     clock: TimeProvider,
     appScope: CoroutineScope,
     telemetry: TelemetryCollector,
+    // NEW-18: voice deviation per confirmed output category.
+    voiceGainFor: () -> Float = { 1f },
 ) {
-    val spotifyAuth = SpotifyAuthManager(http, storage.secureStorage, clock)
-    val spotifyApi = SpotifyApiClient(http, spotifyAuth, clock = clock, logger = storage.logger)
+    val spotifyAuth =
+        SpotifyAuthManager(
+            http,
+            storage.secureStorage,
+            clock,
+            offlineStrict = { storage.settingsRepo.settings.value.offlineStrict },
+        )
+    val spotifyApi =
+        SpotifyApiClient(
+            http,
+            spotifyAuth,
+            clock = clock,
+            logger = storage.logger,
+            offlineStrict = { storage.settingsRepo.settings.value.offlineStrict },
+        )
 
     val spotifyMusicSource: MusicSource =
         object : MusicSource {
@@ -86,11 +101,13 @@ class RadioGraph(
             http = http,
             streamUrlProvider = { storage.settingsRepo.settings.value.icyStreamUrl },
             allowsAiMetadata = { storage.settingsRepo.settings.value.allowSourceMetadataToAi },
+            clock = clock,
+            offlineStrict = { storage.settingsRepo.settings.value.offlineStrict },
         )
 
     val musicSource = SwitchableMusicSource(spotifyMusicSource)
 
-    val transport by lazy { com.cavefm.music.StationTransport(context, this, storage, appScope) }
+    val transport by lazy { com.cavefm.music.StationTransport(context, this, storage, appScope, clock) }
 
     fun selectMusicSource(type: MusicSourceType) = transport.select(type)
 
@@ -131,8 +148,12 @@ class RadioGraph(
                     .shoutoutDao()
                     .observePending()
                     .first()
-                    .filter { it.failure == null && (it.expiresMs == null || it.expiresMs > clock.epochMillis()) }
-                    .map { it.toItem() }
+                    .filter {
+                        val now = clock.epochMillis()
+                        it.failure == null &&
+                            (it.expiresMs == null || it.expiresMs > now) &&
+                            (it.windowEndMs == null || it.windowEndMs > now)
+                    }.map { it.toItem() }
 
             override suspend fun insert(item: ShoutoutItem): Long =
                 storage.db.shoutoutDao().insert(
@@ -141,12 +162,22 @@ class RadioGraph(
                         sender = item.sender,
                         message = item.message,
                         requestedTrackUri = item.requestedTrackUri,
+                        windowStartMs = item.windowStartMs,
+                        windowEndMs = item.windowEndMs,
+                        autoDedication = item.isAutoDedication,
+                        allowAiProvider = item.allowAiProvider,
+                        requestId = item.requestId,
                     ),
                 )
 
             override suspend fun undo(id: Long) = storage.db.shoutoutDao().markConsumed(id)
 
             override suspend fun consume(id: Long) = storage.db.shoutoutDao().markConsumed(id)
+
+            override suspend fun recordFailure(
+                id: Long,
+                reason: String,
+            ) = storage.db.ledger().failed(id, reason)
         }
 
     val player =
@@ -189,6 +220,8 @@ class RadioGraph(
                     clock,
                 ),
             breaksCacheDir = storage.breaksCacheDir,
+            history = storage.db.listeningHistoryDao(),
+            voiceGainFor = voiceGainFor,
             transaction = { block -> storage.db.withTransaction { block() } },
         )
 
@@ -204,5 +237,10 @@ class RadioGraph(
             requestedTrackUri = requestedTrackUri,
             createdAtEpochMs = createdAtEpochMs,
             consumed = consumed,
+            windowStartMs = windowStartMs,
+            windowEndMs = windowEndMs,
+            isAutoDedication = autoDedication,
+            allowAiProvider = allowAiProvider,
+            requestId = requestId,
         )
 }

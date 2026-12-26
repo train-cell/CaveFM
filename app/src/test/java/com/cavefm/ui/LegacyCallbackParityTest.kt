@@ -83,7 +83,8 @@ class LegacyCallbackParityTest {
         assertTrue(s.autoStartOnBoot)
         val repo2 = SettingsRepository(FakeKeyValueStore())
         assertTrue(repo2.importJson(repo.exportJson()))
-        assertEquals(s, repo2.settings.value)
+        // FIX-11: boot auto-start is a device choice; a file never enables it.
+        assertEquals(s.copy(autoStartOnBoot = false), repo2.settings.value)
     }
 
     @Test

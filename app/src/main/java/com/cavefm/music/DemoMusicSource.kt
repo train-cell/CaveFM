@@ -5,6 +5,7 @@ import com.cavefm.domain.model.TrackInfo
 import com.cavefm.radio.MusicSource
 import com.cavefm.radio.MusicSourceType
 import com.cavefm.radio.SourceCapabilities
+import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -36,6 +37,11 @@ class DemoMusicSource(
     private var startedAtMs: Long? = null
     private var paused: Boolean = false
 
+    // FIX-07: reactive completion so the UI can offer replay/connect instead of
+    // waiting on an inactive source.
+    private val _completed = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val completed: kotlinx.coroutines.flow.StateFlow<Boolean> = _completed.asStateFlow()
+
     val isRunning: Boolean get() = startedAtMs != null && !isCompleted
     val isCompleted: Boolean
         get() {
@@ -46,6 +52,17 @@ class DemoMusicSource(
     fun start() {
         startedAtMs = clock.epochMillis()
         paused = false
+        _completed.value = false
+    }
+
+    fun markCompleted() {
+        _completed.value = true
+    }
+
+    fun remainingSeconds(): Int {
+        val start = startedAtMs ?: return 0
+        val rem = (DEMO_TOTAL_MS - (clock.epochMillis() - start)).coerceAtLeast(0L)
+        return ((rem + 999L) / 1000L).toInt()
     }
 
     fun stop() {
@@ -57,6 +74,7 @@ class DemoMusicSource(
         val start = startedAtMs ?: return null
         val elapsed = (clock.epochMillis() - start).coerceAtLeast(0L)
         if (elapsed >= DEMO_TOTAL_MS) {
+            _completed.value = true
             return DEMO_TRACKS.last().copy(progressMs = DEMO_TRACKS.last().durationMs, isPlaying = false)
         }
         return if (elapsed < TRANSITION_MS) {

@@ -23,6 +23,9 @@ data class KeyModelMetrics(
     fun isCooledDownAt(nowEpochMs: Long): Boolean = cooldownUntilEpochMs <= nowEpochMs
 }
 
+/** Output routing category without collecting personal device names or identifiers (NEW-18). */
+enum class OutputCategory { SPEAKER, HEADPHONES, BLUETOOTH, UNKNOWN }
+
 /** Live device + service health for the 24/7 Android host. */
 data class DeviceHealth(
     val batteryPct: Int = -1,
@@ -32,8 +35,13 @@ data class DeviceHealth(
     val diskFreeMb: Long = -1,
     val cacheMb: Long = 0,
     val cacheFiles: Int = 0,
+    /** Real process RSS (VmRSS / PSS) in MB when readable, else heap fallback. */
     val memoryRssMb: Long = 0,
+    /** JVM + native heap allocation in MB, tracked separately from RSS (FIX-20). */
+    val heapMb: Long = 0,
     val btSpeakerName: String? = null,
+    val outputCategory: OutputCategory = OutputCategory.UNKNOWN,
+    /** Monotonic process/probe uptime in seconds (FIX-20). */
     val uptimeSec: Long = 0,
 )
 
@@ -43,7 +51,9 @@ data class TelemetrySnapshot(
     val tts: LatencyStats = LatencyStats(),
     val dsp: LatencyStats = LatencyStats(),
     val totalPregen: LatencyStats = LatencyStats(),
+    val autoPregen: LatencyStats = LatencyStats(),
     val spotifyPoll: LatencyStats = LatencyStats(),
+    val pollBySource: Map<String, LatencyStats> = emptyMap(),
     val breaksAiredByType: Map<String, Int> = emptyMap(),
     val peakDb: Float? = null,
     val lufs: Float? = null,
@@ -51,12 +61,27 @@ data class TelemetrySnapshot(
     val failures: Map<String, Int> = emptyMap(),
     val pregenHits: Int = 0,
     val pregenMissedDeadlines: Int = 0,
+    /** FIX-13: prepared fallback clips (legacy compatibility name). */
     val offlineFallbacks: Int = 0,
+    /** FIX-13: fallback clips that actually aired. */
+    val offlineFallbacksAired: Int = 0,
+    /** FIX-13: fallback clips prepared but cancelled before airing. */
+    val offlineFallbacksCancelled: Int = 0,
+    /** FIX-13: fallback cancellations broken down by bounded cause label. */
+    val offlineFallbacksCancelledByCause: Map<String, Int> = emptyMap(),
     val scriptRepairs: Int = 0,
     val keyMetrics: List<KeyModelMetrics> = emptyList(),
     val device: DeviceHealth = DeviceHealth(),
+    /** FIX-19: dropped events per queue; non-empty signals a visible gap. */
+    val queueDrops: Map<String, Int> = emptyMap(),
+    /** FIX-19: epoch ms of last confirmed telemetry DB write (0 = never). */
+    val lastGoodWriteEpochMs: Long = 0L,
+    /** FIX-20: monotonic broadcast active seconds (0 while station is stopped). */
+    val broadcastUptimeSec: Long = 0L,
+    /** FIX-20: monotonic seconds of confirmed playing audio. */
+    val confirmedPlaybackSec: Long = 0L,
 ) {
-    /** Pre-generation readiness. NaN denotes an empty observation window. */
+    /** Pre-generation timeliness on timed automatic attempts. NaN = no observations. */
     val preGenSlaPercent: Float
         get() {
             val total = pregenHits + pregenMissedDeadlines

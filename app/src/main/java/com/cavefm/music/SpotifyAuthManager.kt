@@ -47,6 +47,7 @@ class SpotifyAuthManager(
     private val tokenUrl: String = "https://accounts.spotify.com/api/token",
     private val authorizeUrl: String = "https://accounts.spotify.com/authorize",
     private val inAppAuthorizeUrl: String = "https://accounts.spotify.com/inapp-authorize",
+    private val offlineStrict: () -> Boolean = { false },
 ) {
     private val mutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true }
@@ -111,6 +112,7 @@ class SpotifyAuthManager(
         redirectUri: String = REDIRECT_URI,
     ): Boolean =
         mutex.withLock {
+            if (offlineStrict()) return@withLock false
             val verifier = storage.spotifyPendingVerifier.ifBlank { pendingVerifier }
             val form =
                 FormBody
@@ -133,6 +135,7 @@ class SpotifyAuthManager(
 
     suspend fun ensureValidToken(): String? =
         mutex.withLock {
+            if (offlineStrict()) return@withLock null
             val access = storage.spotifyAccessToken
             val expiresAt = storage.spotifyTokenExpiresAtEpochSec
             val nowSec = clock.epochMillis() / 1000
@@ -141,9 +144,10 @@ class SpotifyAuthManager(
             if (refreshLocked()) storage.spotifyAccessToken.ifBlank { null } else access.ifBlank { null }
         }
 
-    suspend fun refresh(): Boolean = mutex.withLock { refreshLocked() }
+    suspend fun refresh(): Boolean = mutex.withLock { if (offlineStrict()) false else refreshLocked() }
 
     private suspend fun refreshLocked(): Boolean {
+        if (offlineStrict()) return false
         val builder =
             FormBody
                 .Builder()

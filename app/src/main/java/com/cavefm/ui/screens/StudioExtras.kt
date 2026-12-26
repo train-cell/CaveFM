@@ -96,6 +96,7 @@ fun HourRehearsalCard(
         java.time.LocalTime
             .now()
             .hour,
+    columnConfigs: List<com.cavefm.radio.ColumnConfig> = emptyList(),
 ) {
     var slots by remember { mutableStateOf<List<RehearsalSlot>>(emptyList()) }
     var selectedIdx by remember { mutableStateOf<Int?>(null) }
@@ -111,6 +112,7 @@ fun HourRehearsalCard(
                         config = config,
                         pendingShoutouts = pendingShoutouts,
                         seed = 1088L,
+                        columnConfigs = columnConfigs,
                     )
                 selectedIdx = null
             }) { Text(if (slots.isEmpty()) "Run Rehearsal" else "Re-run") }
@@ -144,35 +146,53 @@ fun HourRehearsalCard(
     }
 }
 
-/** Local shoutout inbox (`A08`): shows pending queue order, failure reason, cancel & retry. */
+/** Local shoutout inbox (`A08` / FIX-22 / NEW-14): shared status, conditional Retry & reschedule. */
 @Composable
 fun ShoutoutInboxCard(
     pending: List<ShoutoutEntity>,
     onCancel: (Long) -> Unit,
     onRetry: (Long) -> Unit,
+    stationState: com.cavefm.ui.viewmodel.StationUiState? = null,
+    onRescheduleExpired: ((Long) -> Unit)? = null,
+    activeCount: Int = pending.size,
 ) {
     if (pending.isEmpty()) return
+    val nowMs = System.currentTimeMillis()
     CaveCard {
-        Text("SHOUTOUT QUEUE (${pending.size})", style = MaterialTheme.typography.labelLarge, color = TextMuted)
+        Text(
+            stationCopy("ΟΥΡΑ ΑΦΙΕΡΩΣΕΩΝ ($activeCount ενεργές)", "SHOUTOUT QUEUE ($activeCount active)"),
+            style = MaterialTheme.typography.labelLarge,
+            color = TextMuted,
+        )
         pending.forEachIndexed { index, item ->
+            val status =
+                com.cavefm.radio.ShoutoutStatusResolver.resolve(
+                    item = item,
+                    armed = stationState?.armed,
+                    speaking = stationState?.speaking,
+                    outputLost = stationState?.outputLost == true,
+                    muted = stationState?.muted == true,
+                    nowMs = nowMs,
+                )
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     "#${index + 1} · ${item.sender.ifBlank { "Listener" }}: ${item.message}",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
+                Text(shoutoutStatusLabel(status, item.failure), fontSize = 11.sp, color = ArmedAmber)
                 item.requestedTrackUri?.let {
-                    Text(
-                        "Target: $it",
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = GlacialCyan,
-                    )
+                    Text("Target: $it", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = GlacialCyan)
                 }
-                item.failure?.let { Text("Deferred: $it", fontSize = 11.sp, color = ArmedAmber) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CaveChip("Cancel", false) { onCancel(item.id) }
-                    if (item.failure != null) CaveChip("Retry", false) { onRetry(item.id) }
+                    if (status == com.cavefm.radio.ShoutoutDisplayStatus.EXPIRED && onRescheduleExpired != null) {
+                        CaveChip(stationCopy("+15λ", "+15m"), false) { onRescheduleExpired(item.id) }
+                    } else if (com.cavefm.radio.ShoutoutStatusResolver
+                            .canRetry(status)
+                    ) {
+                        CaveChip("Retry", false) { onRetry(item.id) }
+                    }
                 }
             }
         }

@@ -26,6 +26,8 @@ data class StationUiState(
     val phase: DirectorPhase = DirectorPhase.STOPPED,
     val currentTrack: TrackInfo? = null,
     val nextTrack: TrackInfo? = null,
+    // NEW-02: session-scoped "Πριν" — cleared on skip, queue change or source change.
+    val previousTrack: TrackInfo? = null,
     val activePersona: DjPersona? = null,
     val armed: ArmedBreak? = null,
     val lastQuote: String? = null,
@@ -66,6 +68,13 @@ class StationViewModel(
                     it.copy(
                         phase = ds.phase,
                         playbackFailed = it.playbackFailed && ds.phase != DirectorPhase.STOPPED && !ds.outputLost,
+                        // NEW-02: keep the last confirmed track as session "Πριν"; clear on stop/source change.
+                        previousTrack =
+                            when {
+                                ds.phase == DirectorPhase.STOPPED || ds.currentTrack == null -> null
+                                it.currentTrack != null && it.currentTrack.id != ds.currentTrack.id -> it.currentTrack
+                                else -> it.previousTrack
+                            },
                         currentTrack = ds.currentTrack,
                         nextTrack = ds.nextTrack,
                         activePersona = ds.activePersona,
@@ -81,9 +90,46 @@ class StationViewModel(
         }
     }
 
+    /** NEW-01: Listener/Producer view persists per device. */
+    fun setProducerView(producer: Boolean) = settingsRepo.update { it.copy(producerView = producer) }
+
+    /** NEW-03: shared-screen privacy toggle. */
+    fun kioskPrivate(enable: Boolean) = settingsRepo.update { it.copy(kioskPrivate = enable) }
+
+    /** NEW-04: per-view shortcut lists, max three, with reorder and reset. */
+    fun setShortcutsListener(keys: List<String>) = settingsRepo.update { it.copy(shortcutsListener = keys.distinct().take(3)) }
+
+    fun setShortcutsProducer(keys: List<String>) = settingsRepo.update { it.copy(shortcutsProducer = keys.distinct().take(3)) }
+
+    fun moveShortcut(
+        producer: Boolean,
+        key: String,
+        delta: Int,
+    ) = settingsRepo.update { s ->
+        val list = (if (producer) s.shortcutsProducer else s.shortcutsListener).toMutableList()
+        val idx = list.indexOf(key)
+        val target = (idx + delta).coerceIn(0, (list.size - 1).coerceAtLeast(0))
+        if (idx >= 0 && idx != target) {
+            list.removeAt(idx)
+            list.add(target, key)
+        }
+        if (producer) s.copy(shortcutsProducer = list) else s.copy(shortcutsListener = list)
+    }
+
+    fun resetShortcuts(producer: Boolean) =
+        settingsRepo.update { s ->
+            if (producer) s.copy(shortcutsProducer = emptyList()) else s.copy(shortcutsListener = emptyList())
+        }
+
+    /** NEW-02: clears session "Πριν" when queue/source changes or station stops. */
+    fun clearPreviousTrack() = _state.update { it.copy(previousTrack = null) }
+
     fun startStation() = dispatch(StationCommand.START, null)
 
-    fun stopStation() = dispatch(StationCommand.STOP, null)
+    fun stopStation() {
+        _state.update { it.copy(previousTrack = null) }
+        dispatch(StationCommand.STOP, null)
+    }
 
     fun toggleMute() = dispatch(StationCommand.TOGGLE_MUTE, null)
 
@@ -95,6 +141,9 @@ class StationViewModel(
             snapshot.phase == DirectorPhase.ON_AIR
         ) {
             return
+        }
+        if (command == PlaybackCommand.NEXT || command == PlaybackCommand.PREVIOUS) {
+            _state.update { it.copy(previousTrack = null) }
         }
         _state.update { it.copy(playbackPending = true, playbackFailed = false) }
         worker.launch {
@@ -137,6 +186,10 @@ class StationViewModel(
         sender: String,
         message: String,
         onSaved: () -> Unit = {},
+        // NEW-14: optional air window [start, end) in station-zone epoch millis + optional track target.
+        windowStartMs: Long? = null,
+        windowEndMs: Long? = null,
+        requestedTrackUri: String? = null,
     ): Boolean {
         val trimmed = message.trim()
         when {
@@ -158,7 +211,10 @@ class StationViewModel(
                         ShoutoutItem(
                             sender = sender.trim().ifBlank { "Anonymous" },
                             message = trimmed,
+                            requestedTrackUri = requestedTrackUri?.trim()?.takeIf { it.isNotBlank() },
                             createdAtEpochMs = clock.epochMillis(),
+                            windowStartMs = windowStartMs,
+                            windowEndMs = windowEndMs,
                         ),
                     )
                 _state.update { it.copy(lastShoutoutId = id) }

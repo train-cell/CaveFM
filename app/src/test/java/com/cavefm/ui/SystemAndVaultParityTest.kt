@@ -161,7 +161,7 @@ class SystemAndVaultParityTest {
         assertEquals("client123", savedClientId)
         compose.onNodeWithText("Connect (App)").performScrollTo().performClick()
         assertEquals("client123" to true, connectedApp)
-        compose.onNodeWithText("Export Station JSON (zero secrets)").performScrollTo().performClick()
+        compose.onNodeWithText("Export private backup (full JSON)").performScrollTo().performClick()
         compose.onNodeWithText("Share Diagnostics").performScrollTo().performClick()
         assertEquals(1, exported)
         assertEquals(1, sharedDiag)

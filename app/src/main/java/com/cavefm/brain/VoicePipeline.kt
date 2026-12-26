@@ -13,12 +13,16 @@ class VoicePipeline(
     private val local: () -> AiProviderRegistry?,
     private val clock: TimeProvider,
     private val budget: SynthesisBudget? = null,
+    private val offlineStrict: () -> Boolean = { false },
 ) {
     suspend fun render(
         lan: LocalLanAiConfig,
         prompt: TtsPrompt,
         purpose: SynthesisPurpose,
+        privacyGuard: (() -> Boolean)? = null,
     ): Pair<RouterSelection, TtsAudio> {
+        if (offlineStrict()) throw ProviderException(ProviderError.Offline("Strict offline mode blocks all TTS network calls"))
+        if (privacyGuard != null && !privacyGuard()) throw CancellationException("privacy_revoked")
         if (lan.enabled && lan.ttsEnabled) {
             try {
                 val audio = local()?.speakTts(prompt) ?: error("Missing LAN TTS")
@@ -33,6 +37,8 @@ class VoicePipeline(
         val router = currentRouter()
         val tried = mutableSetOf<Pair<String, String>>()
         while (true) {
+            if (offlineStrict()) throw ProviderException(ProviderError.Offline("Strict offline mode active"))
+            if (privacyGuard != null && !privacyGuard()) throw CancellationException("privacy_revoked")
             val sel = router.selectTts(excludePairs = tried)
             check(budget?.tryAcquire(purpose) != false) { "Daily synthesis budget reached" }
             val started = clock.epochMillis()

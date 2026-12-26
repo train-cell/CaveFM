@@ -33,10 +33,14 @@ object HourRehearsalSimulator {
         initialState: FormatClockState = FormatClockState(),
         pendingShoutouts: Int = 0,
         seed: Long = 1088L,
+        columnConfigs: List<ColumnConfig> = emptyList(),
+        activeShowName: String? = null,
     ): List<RehearsalSlot> {
         if (trackDurationsSec.isEmpty()) return emptyList()
         val rng = Random(seed)
         var clockState = initialState
+        var columnState = ColumnState()
+        val activeColumns = ColumnScheduler.activeTemplates(columnConfigs, activeShowName)
         var elapsedSec = 0
         var remainingShoutouts = pendingShoutouts
         var prevDj: String? = null
@@ -55,25 +59,38 @@ object HourRehearsalSimulator {
 
             val nowMs = elapsedSec * 1000L
             clockState = FormatClock.onTrackPlayed(clockState)
+            columnState = ColumnScheduler.onTrack(columnState)
             val newsDue = FormatClock.newsDue(clockState, config, nowMs)
             val hasShoutout = remainingShoutouts > 0
-            val decision =
-                if (handover) {
-                    FormatClockDecision(SegmentType.SHIFT_HANDOVER, twoSpeaker = true)
+            val dueColumn =
+                if (!handover && !hasShoutout && !newsDue) {
+                    activeColumns.firstOrNull { ColumnScheduler.due(columnState, it, false) }
                 } else {
-                    FormatClock.decide(clockState, config, hasShoutout, false, newsDue, newsDue)
+                    null
+                }
+            val decision =
+                when {
+                    handover -> FormatClockDecision(SegmentType.SHIFT_HANDOVER, twoSpeaker = true)
+                    dueColumn != null -> FormatClockDecision(SegmentType.TRACK_BRIDGE, twoSpeaker = false)
+                    else -> FormatClock.decide(clockState, config, hasShoutout, false, newsDue, newsDue)
                 }
             if (decision != null) {
                 if (decision.segment == SegmentType.LISTENER_SHOUTOUT) remainingShoutouts--
                 val why =
-                    when (decision.segment) {
-                        SegmentType.SHIFT_HANDOVER -> "Shift handover into ${activeDj.name} at ${"%02d".format(curHour)}:00"
-                        SegmentType.LISTENER_SHOUTOUT -> "Listener shoutout queued (priority #1)"
-                        SegmentType.PARODY_SKIT -> "Skit cadence hit (every ${config.skitEveryNTracks} tracks)"
-                        SegmentType.NEWS_BULLETIN -> "News interval reached (${config.newsBulletinIntervalMin}m)"
-                        SegmentType.CALLER_BIT -> "Two-speaker caller bit cadence"
-                        SegmentType.STINGER -> "Stinger cadence (every ${config.stingerEveryNTracks} tracks)"
-                        else -> "Scheduled DJ break (${config.djBreakMinTracks}–${config.djBreakMaxTracks} tracks)"
+                    if (dueColumn != null) {
+                        val topic = ColumnScheduler.topicFor(columnState, dueColumn, ColumnScheduler.topicsFor(dueColumn.id), seed)
+                        columnState = ColumnScheduler.onAired(columnState, topic)
+                        "Column «${dueColumn.title}» · ${topic ?: "general"}"
+                    } else {
+                        when (decision.segment) {
+                            SegmentType.SHIFT_HANDOVER -> "Shift handover into ${activeDj.name} at ${"%02d".format(curHour)}:00"
+                            SegmentType.LISTENER_SHOUTOUT -> "Listener shoutout queued (priority #1)"
+                            SegmentType.PARODY_SKIT -> "Skit cadence hit (every ${config.skitEveryNTracks} tracks)"
+                            SegmentType.NEWS_BULLETIN -> "News interval reached (${config.newsBulletinIntervalMin}m)"
+                            SegmentType.CALLER_BIT -> "Two-speaker caller bit cadence"
+                            SegmentType.STINGER -> "Stinger cadence (every ${config.stingerEveryNTracks} tracks)"
+                            else -> "Scheduled DJ break (${config.djBreakMinTracks}–${config.djBreakMaxTracks} tracks)"
+                        }
                     }
                 slots += RehearsalSlot(elapsedSec / 60, idx + 1, activeDj.name, decision.segment, decision.twoSpeaker, why)
                 clockState =

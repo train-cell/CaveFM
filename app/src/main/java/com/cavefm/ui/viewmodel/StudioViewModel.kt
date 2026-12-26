@@ -93,7 +93,7 @@ class StudioViewModel(
         }
     }
 
-    fun buildMissing() {
+    fun buildMissing(maxClips: Int? = null) {
         if (_state.value.building) return
         _state.update { it.copy(building = true) }
         buildJob =
@@ -104,6 +104,7 @@ class StudioViewModel(
                             _state.update { it.copy(buildProgress = label to (done.toFloat() / total.coerceAtLeast(1))) }
                         },
                         isCancelled = { !_state.value.building },
+                        maxClips = maxClips,
                     )
                 _state.update { it.copy(assetCounts = counts, building = false) }
                 refreshCounts()

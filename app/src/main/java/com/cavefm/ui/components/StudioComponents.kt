@@ -249,7 +249,7 @@ fun MiniOnAirBar(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "${state.activePersona?.name ?: "Auto"} • ${state.phase.name.replace('_', ' ')}",
+                    "${state.activePersona?.name ?: "Auto"} • ${com.cavefm.ui.screens.localizedPhase(state.phase)}",
                     fontSize = 11.sp,
                     fontFamily = FontFamily.Monospace,
                     color = TextMuted,

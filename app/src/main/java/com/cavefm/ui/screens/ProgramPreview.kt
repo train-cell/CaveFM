@@ -23,6 +23,8 @@ import androidx.compose.ui.unit.sp
 import com.cavefm.data.db.ShoutoutEntity
 import com.cavefm.domain.model.DjPersona
 import com.cavefm.domain.model.StationSettings
+import com.cavefm.radio.ShoutoutDisplayStatus
+import com.cavefm.radio.ShoutoutStatusResolver
 import com.cavefm.ui.theme.ArmedAmber
 import com.cavefm.ui.theme.GlacialCyan
 import com.cavefm.ui.theme.MonitoringEmerald
@@ -49,6 +51,7 @@ import java.time.format.DateTimeFormatter
     progress: Long,
     onEdit: (DjPersona) -> Unit,
     onRoute: () -> Unit,
+    activeCount: Int = pending.size,
 ) {
     val enabled = people.filter { it.enabled }
     val active = state.activePersona ?: enabled.firstOrNull { it.isActiveAt(hour) }
@@ -75,19 +78,21 @@ import java.time.format.DateTimeFormatter
             }
         }
         ShiftStrip(people)
-        NextCue(state, progress, settings, pending.size, onRoute)
+        NextCue(state, progress, settings, activeCount, onRoute)
         HorizontalDivider(color = StoneBorderDark)
         if (pending.isEmpty())Text(stationCopy("Καμία αφιέρωση στην ουρά", "No pending dedications"), color = TextMuted)
         pending.take(3).forEachIndexed { i, item ->
-            val reason =
-                when {
-                    state.outputLost -> stationCopy("Αναμονή εξόδου", "Output unavailable")
-                    state.muted -> stationCopy("Μόνο μουσική", "Music only")
-                    item.failure != null -> item.failure
-                    item.requestedTrackUri != null -> stationCopy("Περιμένει το τραγούδι", "Waiting for track")
-                    state.armed?.shoutoutId == item.id -> stationCopy("Έτοιμη", "Ready")
-                    else -> stationCopy("Αναμονή", "Queued")
-                }
+            // FIX-22: Single shared ShoutoutStatusResolver across On Air, Studio & Remote.
+            val st =
+                ShoutoutStatusResolver.resolve(
+                    item = item,
+                    armed = state.armed,
+                    speaking = state.speaking,
+                    outputLost = state.outputLost,
+                    muted = state.muted,
+                    nowMs = System.currentTimeMillis(),
+                )
+            val reason = shoutoutStatusLabel(st, item.failure)
             Text(
                 stamp.format(Instant.ofEpochMilli(item.createdAtEpochMs)) + "   /   %02d".format(i + 1) + "   ·   " + reason,
                 style = mono,
@@ -116,6 +121,24 @@ import java.time.format.DateTimeFormatter
         )
     }
 }
+
+@Composable
+internal fun shoutoutStatusLabel(
+    status: ShoutoutDisplayStatus,
+    failure: String?,
+): String =
+    when (status) {
+        ShoutoutDisplayStatus.SPEAKING -> stationCopy("Στον αέρα", "On air")
+        ShoutoutDisplayStatus.ARMED_READY -> stationCopy("Έτοιμη", "Ready")
+        ShoutoutDisplayStatus.WAITING_OUTPUT -> stationCopy("Αναμονή εξόδου", "Output unavailable")
+        ShoutoutDisplayStatus.WAITING_MUTED -> stationCopy("Μόνο μουσική", "Music only")
+        ShoutoutDisplayStatus.FAILED_RETRYABLE -> failure ?: stationCopy("Απέτυχε", "Deferred")
+        ShoutoutDisplayStatus.EXPIRED -> stationCopy("Έληξε το παράθυρο", "Expired")
+        ShoutoutDisplayStatus.WAITING_WINDOW -> stationCopy("Αναμονή ώρας", "Waiting for window")
+        ShoutoutDisplayStatus.WAITING_TARGET -> stationCopy("Περιμένει το τραγούδι", "Waiting for track")
+        ShoutoutDisplayStatus.QUEUED -> stationCopy("Αναμονή", "Queued")
+        ShoutoutDisplayStatus.CONSUMED -> stationCopy("Εκφωνήθηκε", "Aired")
+    }
 
 internal fun Modifier.stationSurface() =
     background(

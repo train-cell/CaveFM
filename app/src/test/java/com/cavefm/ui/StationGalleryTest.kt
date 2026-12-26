@@ -110,6 +110,15 @@ class StationGalleryTest {
         render("narrow_font2x", 360, 800, 2.0f) {
             AirContent(armed, StationSettings(), "23:42  EET", 0.3f, "BT  ·  Studio Monitor", 1, 178000)
         }
+        render("compact_320x640", 320, 640, 1.0f) {
+            AirContent(idle, StationSettings(), "23:42  EET", 0.0f, "Phone", 0, 0)
+        }
+        render("kiosk_living_room_tablet", 600, 960, 1.0f) {
+            KioskPage(mic, 0.4f, StationSettings(), "23:42  EET", 3, {}, Modifier.fillMaxSize())
+        }
+        render("kiosk_private_mode", 390, 844, 1.0f) {
+            KioskPage(mic, 0.4f, StationSettings(kioskPrivate = true), "23:42  EET", 0, {}, Modifier.fillMaxSize())
+        }
 
         // Group 5: Studio Shift Map
         render("studio_shifts", 390, 600, 1.0f) { ShiftStrip(DefaultStationBible.defaultPersonas) }

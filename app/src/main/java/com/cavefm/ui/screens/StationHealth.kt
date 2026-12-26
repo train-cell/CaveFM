@@ -33,7 +33,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cavefm.data.db.BreakEvent
 import com.cavefm.data.db.TelemetrySampleEntity
 import com.cavefm.di.AppContainer
-import com.cavefm.domain.model.DirectorPhase
 import com.cavefm.domain.model.TelemetrySnapshot
 import com.cavefm.telemetry.DeliveryMetrics
 import com.cavefm.ui.components.CaveCard
@@ -48,6 +47,7 @@ import com.cavefm.ui.theme.MonitoringEmerald
 import com.cavefm.ui.theme.TextMuted
 import com.cavefm.ui.viewmodel.StationUiState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable internal fun StationHealth(
     graph: AppContainer,
@@ -66,6 +66,11 @@ import kotlinx.coroutines.delay
     val since = now - 7 * 86400000L
     val events by remember(since) { ledger.events(since) }.collectAsStateWithLifecycle(emptyList())
     val samples by remember(since) { ledger.samples(since) }.collectAsStateWithLifecycle(emptyList())
+    val decisions by graph.db
+        .breakDecisionDao()
+        .recent(40)
+        .collectAsStateWithLifecycle(emptyList())
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     val settings by graph.settingsRepo.settings.collectAsStateWithLifecycle()
     val time = stationTime(settings.timezone)
@@ -78,6 +83,14 @@ import kotlinx.coroutines.delay
         ),
     )
     HealthSummary(now, events, samples, telemetry, state)
+    // NEW-20: concrete timeline explanation + symbolic replay + safe redacted export + clear.
+    WhyNotAiredCard(
+        events = events,
+        decisions = decisions,
+        queueDrops = telemetry.queueDrops,
+        timezone = settings.timezone,
+        onClearTimeline = { scope.launch { graph.db.breakDecisionDao().clear() } },
+    )
     val aired by remember(since) { ledger.aired(since) }.collectAsStateWithLifecycle(emptyList())
     val usage by remember(now) { ledger.usage(now - 86400000L) }.collectAsStateWithLifecycle(emptyList())
     val wrapped =
@@ -94,6 +107,7 @@ import kotlinx.coroutines.delay
         Text("Shift · last 8 hours", fontWeight = FontWeight.Bold)
         KeyValue("Scheduled · original · fallback", "${shift.scheduledBreaks} · ${shift.originalAired} · ${shift.fallbackAired}")
         KeyValue("Missed · peak latency", "${shift.missedBreaks} · " + (shift.maxLatencyMs?.let { "$it ms" } ?: "—"))
+        KeyValue("Cancelled (user/action)", "${shift.cancelledBreaks}")
         KeyValue("Internal sampling gaps", if (samples.size < 2)"—" else "${shift.gapMinutes} min")
     }
     WeeklyWrappedCard(wrapped)
@@ -120,24 +134,9 @@ import kotlinx.coroutines.delay
             KeyValue("${score.keyId} · ${score.model}", "${score.ewmaMs}ms · ${score.successPct}%")
         }
     }
-    CaveCard {
-        Text("Readiness", fontWeight = FontWeight.Bold)
-        val aiReady = graph.router.available()
-        listOf(
-            "Service" to (state.phase != DirectorPhase.STOPPED),
-            "Bluetooth A2DP" to (!state.outputLost && telemetry.device.btSpeakerName != null),
-            "Music auth" to connected,
-            "AI pool" to aiReady,
-        ).forEach { (label, ok) ->
-            KeyValue(label, if (ok)"●  Ready" else "○  Check", if (ok)MonitoringEmerald else ArmedAmber)
-        }
-    }
-    CaveCard {
-        Text("Last voice · PCM", color = TextMuted)
-        KeyValue("Peak · 4×", telemetry.peakDb?.let { "%.1f dBTP".format(it) } ?: "—")
-        KeyValue("Integrated", telemetry.lufs?.let { "%.1f LUFS".format(it) } ?: "—")
-        KeyValue("AudioTrack underruns", telemetry.underruns?.toString() ?: "—")
-    }
+    val problemNow by graph.radio.transport.problemState
+        .collectAsStateWithLifecycle()
+    ReadinessAndPcmCards(graph, state, telemetry, problemNow, now)
 }
 
 @Composable internal fun HealthSummary(
@@ -254,10 +253,18 @@ import kotlinx.coroutines.delay
         }
     }
     CaveCard {
-        KeyValue("Original · completed", stats.original.toString())
-        KeyValue("Fallback · completed", stats.fallback.toString())
-        KeyValue("Failed", stats.failed.toString())
-        KeyValue("Pending / unknown", stats.unknown.toString())
+        KeyValue(
+            stationCopy("Παίχτηκαν · σύνολο", "Aired · completed"),
+            if (stats.totalCompletedAutomatic == 0) "—" else "${stats.airedTotal} / ${stats.totalCompletedAutomatic}",
+        )
+        KeyValue(stationCopy("Πρωτότυπα · στον αέρα", "Original · completed"), stats.original.toString())
+        KeyValue(
+            stationCopy("Εφεδρικά (έτοιμα / στον αέρα / ακυρ.)", "Fallback (prep / aired / canc.)"),
+            "${stats.fallbackPrepared} / ${stats.fallback} / ${stats.fallbackCancelled}",
+        )
+        KeyValue(stationCopy("Ακυρώσεις (χειρισμός/ουρά)", "Cancelled (action/queue)"), stats.cancelled.toString())
+        KeyValue(stationCopy("Αστοχίες", "Failed"), stats.failed.toString())
+        KeyValue(stationCopy("Εκκρεμή / άγνωστα", "Pending / unknown"), stats.unknown.toString())
         KeyValue("Margin · p10", stats.marginP10?.let { "$it ms" } ?: "—")
     }
     val window = samples.filter { it.sampledAtEpochMs >= now - maxOf(24, hours) * 3600000L }

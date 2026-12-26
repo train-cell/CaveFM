@@ -110,15 +110,16 @@ internal val AirMode.tint get() =
     state: StationUiState,
     level: Float,
     modifier: Modifier = Modifier,
+    offlineStrict: Boolean = false,
     onTint: (Color) -> Unit = {},
 ) {
     val mode = state.mode()
     if (mode == AirMode.SUSPENDED || state.speaking != null) {
         Box(modifier, contentAlignment = Alignment.Center) {
-            MeterBars(if (state.outputLost)0f else level, isOnAir = !state.outputLost)
+            MeterBars(if (state.outputLost) 0f else level, isOnAir = !state.outputLost)
         }
     } else {
-        AlbumWindow(state.currentTrack?.albumArtUrl, modifier, onTint)
+        AlbumWindow(state.currentTrack?.albumArtUrl, modifier, onTint, offlineStrict = offlineStrict)
     }
 }
 

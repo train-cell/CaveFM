@@ -76,13 +76,36 @@ fun StationDoctorCard(
     }
 }
 
-/** Local Weekly CaveFM Wrapped Digest (`TEL-12`). */
+/** Local Weekly CaveFM Wrapped Digest (`TEL-12`, FIX-20 gap-honest observed hours). */
 @Composable
 fun WeeklyWrappedCard(wrapped: WeeklyWrapped) {
     CaveCard {
-        Text("WEEKLY WRAPPED (LOCAL ONLY)", style = MaterialTheme.typography.labelLarge, color = TextMuted)
-        KeyValue("Observed time (est.)", "${String.format(Locale.US, "%.1f", wrapped.serviceHours)} h")
-        KeyValue("DJ voice aired", "${String.format(Locale.US, "%.0f", wrapped.totalVoiceSeconds)} s (${wrapped.totalBreaks} breaks)")
+        Text(
+            stationCopy("ΕΒΔΟΜΑΔΙΑΙΑ ΣΥΝΟΨΗ (ΜΟΝΟ ΤΟΠΙΚΑ)", "WEEKLY WRAPPED (LOCAL ONLY)"),
+            style = MaterialTheme.typography.labelLarge,
+            color = TextMuted,
+        )
+        KeyValue(
+            stationCopy("Χρόνος παρατήρησης (εκτ.)", "Observed time (est.)"),
+            "${String.format(Locale.US, "%.1f", wrapped.serviceHours)} h",
+        )
+        KeyValue(
+            stationCopy("Κενά καταγραφής", "Sampling gaps"),
+            if (wrapped.gapCount == 0) "0" else "${wrapped.gapCount} (${wrapped.gapMinutes} min)",
+            if (wrapped.gapCount > 0) ArmedAmber else MonitoringEmerald,
+        )
+        Text(
+            stationCopy(
+                "Εκτίμηση από περιοδικά δείγματα · δεν αποτελεί απόδειξη συνεχούς ήχου.",
+                "Estimated from periodic samples · not proof of continuous audio playback.",
+            ),
+            fontSize = 11.sp,
+            color = TextMuted,
+        )
+        KeyValue(
+            stationCopy("Ομιλία DJ στον αέρα", "DJ voice aired"),
+            "${String.format(Locale.US, "%.0f", wrapped.totalVoiceSeconds)} s (${wrapped.totalBreaks})",
+        )
         KeyValue("Top DJ", wrapped.topDj, GlacialCyan)
         KeyValue("Fastest LLM", wrapped.fastestModel)
         KeyValue("Avg Temp", wrapped.avgTempC?.let { "${String.format(Locale.US, "%.1f", it)}°C" } ?: "—")
@@ -123,6 +146,17 @@ fun HomeLabAndScheduleCard(
             "Share track metadata with AI: ${if (settings.allowSourceMetadataToAi) "ON" else "OFF"}",
             settings.allowSourceMetadataToAi,
         ) { onUpdateSettings { it.copy(allowSourceMetadataToAi = !it.allowSourceMetadataToAi) } }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            CaveChip(
+                stationCopy("Απόκρυψη τίτλων σε lock screen: ", "Hide lock-screen titles: ") +
+                    if (settings.lockScreenHideTitles) "ON" else "OFF",
+                settings.lockScreenHideTitles,
+            ) { onUpdateSettings { it.copy(lockScreenHideTitles = !it.lockScreenHideTitles) } }
+            CaveChip(
+                stationCopy("ICY τοπικό εφεδρικό: ", "ICY local backup: ") + if (settings.icyFallbackEnabled) "ON" else "OFF",
+                settings.icyFallbackEnabled,
+            ) { onUpdateSettings { it.copy(icyFallbackEnabled = !it.icyFallbackEnabled) } }
+        }
     }
 
     CaveCard {
@@ -156,6 +190,9 @@ fun HomeLabAndScheduleCard(
             }
             CaveChip("Couch Remote", settings.couchRemoteEnabled) {
                 onUpdateSettings { it.copy(couchRemoteEnabled = !it.couchRemoteEnabled) }
+            }
+            CaveChip(stationCopy("Αφιερώσεις επισκεπτών", "Guest dedications"), settings.guestDedicationsEnabled) {
+                onUpdateSettings { it.copy(guestDedicationsEnabled = !it.guestDedicationsEnabled) }
             }
             CaveChip("Webhook 5m", settings.webhookEnabled) {
                 onUpdateSettings { it.copy(webhookEnabled = !it.webhookEnabled) }

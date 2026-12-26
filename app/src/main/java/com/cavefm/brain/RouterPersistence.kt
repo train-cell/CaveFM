@@ -87,6 +87,15 @@ class SynthesisBudget(
         persist()
     }
 
+    fun canAcquire(purpose: SynthesisPurpose): Boolean =
+        synchronized(lock) {
+            rolloverIfNeeded()
+            val hour = clock.now(zoneId).hour
+            val isNightShift = hour >= 23 || hour < 7
+            val effectiveCap = if (purpose == SynthesisPurpose.LIVE && isNightShift) limit else (limit - reserve).coerceAtLeast(0)
+            state.totalUsed < effectiveCap
+        }
+
     fun tryAcquire(purpose: SynthesisPurpose): Boolean =
         synchronized(lock) {
             rolloverIfNeeded()

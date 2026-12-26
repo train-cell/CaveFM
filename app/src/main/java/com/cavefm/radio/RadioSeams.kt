@@ -16,6 +16,7 @@ data class SourceCapabilities(
     val canControlPlayback: Boolean = true,
     val canQueue: Boolean = true,
     val allowsAiMetadata: Boolean = true,
+    val hasKnownDuration: Boolean = true,
 )
 
 /** Seam: everything the Director needs from any pluggable music source. */
@@ -79,6 +80,8 @@ data class BreakRequest(
     val settings: com.cavefm.domain.model.StationSettings,
     val breakId: String = "",
     val secondVoice: String? = null,
+    val metadataAllowedAtStart: Boolean = true,
+    val privacyRecheck: () -> Boolean = { metadataAllowedAtStart },
 )
 
 /** Seam: random pre-rendered offline clip used when generation fails. */
@@ -97,6 +100,12 @@ interface ShoutoutSource {
     suspend fun undo(id: Long)
 
     suspend fun consume(id: Long)
+
+    /** FIX-22: record a retryable delivery failure on an unconsumed shoutout. */
+    suspend fun recordFailure(
+        id: Long,
+        reason: String,
+    ) {}
 }
 
 /** Seam: broadcaster roster. */
@@ -124,9 +133,23 @@ interface TelemetrySink {
 
     fun pregenBudgetMs(): Long? = null
 
+    /** FIX-20: record poll latency scoped to the active music source. */
+    fun recordSourcePoll(
+        source: MusicSourceType,
+        ms: Long,
+    ) {
+        if (source == MusicSourceType.SPOTIFY) recordSpotifyPoll(ms)
+    }
+
     fun recordSpotifyPoll(ms: Long)
 
     fun recordTotalPregen(ms: Long)
+
+    /** FIX-10: record automatic vs manual pregen duration separately. */
+    fun recordTotalPregen(
+        ms: Long,
+        automatic: Boolean,
+    ) = recordTotalPregen(ms)
 
     fun recordBreakAired(segmentType: String)
 
@@ -135,6 +158,15 @@ interface TelemetrySink {
     fun recordPregenMissedDeadline()
 
     fun recordOfflineFallback()
+
+    /** FIX-13: fallback clip that actually reached the output. */
+    fun recordOfflineFallbackAired() {}
+
+    /** FIX-13: fallback clip prepared but cancelled before airing, per cause. */
+    fun recordOfflineFallbackCancelled(reason: String = "cancelled") {}
+
+    /** NEW-20: record a decision timeline event (including pre-breakId rejections). */
+    fun recordDecision(decision: com.cavefm.data.db.BreakDecisionEntity) {}
 
     fun recordLlm(ms: Long)
 

@@ -19,8 +19,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ShoutoutEntity::class,
         UsedHeadlineEntity::class,
         TelemetrySampleEntity::class,
+        ListeningHistoryEntity::class,
+        GuestDedicationEntity::class,
+        BreakDecisionEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class CaveFmDatabase : RoomDatabase() {
@@ -37,6 +40,12 @@ abstract class CaveFmDatabase : RoomDatabase() {
     abstract fun usedHeadlineDao(): UsedHeadlineDao
 
     abstract fun telemetrySampleDao(): TelemetrySampleDao
+
+    abstract fun listeningHistoryDao(): ListeningHistoryDao
+
+    abstract fun guestDedicationDao(): GuestDedicationDao
+
+    abstract fun breakDecisionDao(): BreakDecisionDao
 
     companion object {
         val UPGRADE_1_2 =
@@ -100,5 +109,38 @@ abstract class CaveFmDatabase : RoomDatabase() {
                 }
             }
         const val NAME = "cavefm.db"
+
+        /** v3: listening history, guest dedications, break decisions, and dedication windows/privacy. */
+        val UPGRADE_2_3 =
+            object : Migration(2, 3) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS listening_history (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL," +
+                            "trackId TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL," +
+                            "sourceType TEXT NOT NULL DEFAULT '', playedAtEpochMs INTEGER NOT NULL," +
+                            "favorite INTEGER NOT NULL DEFAULT 0)",
+                    )
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS guest_dedications (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL," +
+                            "guestToken TEXT NOT NULL DEFAULT '', requestId TEXT NOT NULL DEFAULT ''," +
+                            "sender TEXT NOT NULL DEFAULT '', message TEXT NOT NULL," +
+                            "createdAtEpochMs INTEGER NOT NULL, expiresEpochMs INTEGER," +
+                            "status TEXT NOT NULL DEFAULT 'pending', allowAiProvider INTEGER NOT NULL DEFAULT 0," +
+                            "shoutoutId INTEGER)",
+                    )
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS break_decisions (decisionId TEXT NOT NULL PRIMARY KEY," +
+                            "breakId TEXT, createdAtEpochMs INTEGER NOT NULL, source TEXT NOT NULL," +
+                            "outputState TEXT NOT NULL, phase TEXT NOT NULL, segment TEXT," +
+                            "outcome TEXT NOT NULL, reason TEXT NOT NULL, deadlineMs INTEGER," +
+                            "readyMs INTEGER, voiceBudgetUsedSec REAL)",
+                    )
+                    db.execSQL("ALTER TABLE shoutout_queue ADD COLUMN windowStartMs INTEGER")
+                    db.execSQL("ALTER TABLE shoutout_queue ADD COLUMN windowEndMs INTEGER")
+                    db.execSQL("ALTER TABLE shoutout_queue ADD COLUMN autoDedication INTEGER NOT NULL DEFAULT 0")
+                    db.execSQL("ALTER TABLE shoutout_queue ADD COLUMN allowAiProvider INTEGER NOT NULL DEFAULT 1")
+                    db.execSQL("ALTER TABLE shoutout_queue ADD COLUMN requestId TEXT")
+                }
+            }
     }
 }

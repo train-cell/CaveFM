@@ -46,9 +46,10 @@ import kotlinx.coroutines.withContext
     url: String?,
     modifier: Modifier = Modifier,
     onTint: (Color) -> Unit = {},
+    offlineStrict: Boolean = false,
 ) {
     val ctx = LocalContext.current
-    var bitmap by remember(url) { mutableStateOf<Bitmap?>(null) }
+    var bitmap by remember(url, offlineStrict) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(bitmap) {
         val original = bitmap ?: return@LaunchedEffect
         val tint =
@@ -71,7 +72,8 @@ import kotlinx.coroutines.withContext
     }
     Box(modifier.clip(RoundedCornerShape(9.dp))) {
         if (bitmap == null) CaveArt()
-        if (!url.isNullOrBlank()) {
+        // NEW-16: Strict offline mode never fetches remote album art over the network.
+        if (!offlineStrict && !url.isNullOrBlank()) {
             AsyncImage(
                 model =
                     remember(url) {

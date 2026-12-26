@@ -51,6 +51,7 @@ class SpotifyApiClient(
     private val clock: TimeProvider = SystemTimeProvider(),
     private val onRateLimit: () -> Unit = {},
     private val logger: RedactedLogger? = null,
+    private val offlineStrict: () -> Boolean = { false },
 ) : SpotifyLibrary {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -173,7 +174,7 @@ class SpotifyApiClient(
     }
 
     private suspend fun get(path: String): JsonObject? {
-        if (clock.epochMillis() < rateLimitUntilEpochMs) return null
+        if (offlineStrict() || clock.epochMillis() < rateLimitUntilEpochMs) return null
         val token = auth.ensureValidToken() ?: return null
         val (status, result) = execute(buildGet(path).build(), token, path)
         if (status == 401 && auth.refresh()) {
@@ -187,7 +188,7 @@ class SpotifyApiClient(
         path: String,
         body: String?,
     ): Boolean {
-        if (clock.epochMillis() < rateLimitUntilEpochMs) return false
+        if (offlineStrict() || clock.epochMillis() < rateLimitUntilEpochMs) return false
         val token = auth.ensureValidToken() ?: return false
         val builder =
             Request
@@ -206,7 +207,7 @@ class SpotifyApiClient(
         path: String,
         body: String?,
     ): Boolean {
-        if (clock.epochMillis() < rateLimitUntilEpochMs) return false
+        if (offlineStrict() || clock.epochMillis() < rateLimitUntilEpochMs) return false
         val token = auth.ensureValidToken() ?: return false
         val builder =
             Request

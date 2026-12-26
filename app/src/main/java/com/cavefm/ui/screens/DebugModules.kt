@@ -38,3 +38,38 @@ internal fun filterDebugLines(
         (module == "ALL" || origin == module) && sevOk && (q.isBlank() || line.contains(q, ignoreCase = true))
     }
 }
+
+@Composable
+internal fun localizedLogFilter(
+    key: String,
+    enLabel: String,
+): String =
+    when (key) {
+        "ALL" -> stationCopy("Όλα", enLabel)
+        "SAVED" -> stationCopy("★ Αποθηκευμένα", enLabel)
+        "DEBUG" -> stationCopy("Διάγνωση", enLabel)
+        "TRACK_BRIDGE" -> stationCopy("Παρέμβαση", enLabel)
+        "CALLER_BIT" -> stationCopy("Ακροατής", enLabel)
+        "NEWS_BULLETIN" -> stationCopy("Ειδήσεις", enLabel)
+        "LISTENER_SHOUTOUT" -> stationCopy("Αφιέρωση", enLabel)
+        "PARODY_SKIT" -> stationCopy("Σκετς", enLabel)
+        "STINGER" -> stationCopy("Σήμα", enLabel)
+        "OFFLINE_FALLBACK" -> stationCopy("Εφεδρικό", enLabel)
+        else -> enLabel
+    }
+
+internal fun logLevelColor(line: String): androidx.compose.ui.graphics.Color =
+    when {
+        "[E]" in line -> com.cavefm.ui.theme.BroadcastCrimson
+        "[W]" in line -> com.cavefm.ui.theme.ArmedAmber
+        "[I]" in line -> com.cavefm.ui.theme.GlacialCyan
+        else -> com.cavefm.ui.theme.TextMuted
+    }
+
+internal fun personaAccent(name: String): androidx.compose.ui.graphics.Color =
+    when (name.lowercase()) {
+        "static" -> com.cavefm.ui.theme.GlacialCyan
+        "vex" -> com.cavefm.ui.theme.CavernCobalt
+        "echo" -> com.cavefm.ui.theme.MonitoringEmerald
+        else -> com.cavefm.ui.theme.ArmedAmber
+    }

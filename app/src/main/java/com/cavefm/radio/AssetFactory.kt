@@ -48,6 +48,7 @@ class AssetFactory(
     private val budget: SynthesisBudget? = null,
     private val voices: com.cavefm.brain.VoicePipeline? = null,
     private val lan: () -> com.cavefm.brain.LocalLanAiConfig = { com.cavefm.brain.LocalLanAiConfig() },
+    private val offlineStrict: () -> Boolean = { false },
 ) {
     private val manifestStore = AssetManifestStore(File(assetsRoot, "manifest.json"))
     private val sfxDir get() = File(assetsRoot, "sfx")
@@ -63,10 +64,11 @@ class AssetFactory(
             fallbacks = fallbackDir.listFiles { f -> f.extension == "wav" }?.size ?: 0,
         )
 
-    /** Renders every missing asset; reports progress and honours cancellation. */
+    /** Renders every missing asset (up to [maxClips] if reduced); reports progress, retries & cancellation. */
     suspend fun buildMissing(
         onProgress: (label: String, done: Int, total: Int) -> Unit,
         isCancelled: () -> Boolean = { false },
+        maxClips: Int? = null,
     ): AssetCounts {
         ensureDirs()
         var done = 0
@@ -83,30 +85,55 @@ class AssetFactory(
             done++
             onProgress("SFX $done/3", done, 3)
         }
-        val scripts = scripts()
+        val allScripts = scripts()
+        val scripts = if (maxClips != null) allScripts.take(maxClips.coerceAtLeast(1)) else allScripts
+        if (offlineStrict()) {
+            onProgress("Strict offline mode — local SFX ready, 0 network calls", 3, 3)
+            return counts()
+        }
         if (apiKey().isBlank() && !(voices != null && lan().enabled && lan().ttsEnabled)) {
             onProgress("SFX 3/3 ready — add Gemini key for voice assets", 3, 3)
             return counts()
         }
         val total = 3 + scripts.size
+        var built = 0
+        var reused = 0
         var failed = 0
+        var retries = 0
         scripts.forEach { script ->
-            if (isCancelled()) return counts()
-            val file = fileFor(script)
-            if (file == null || !file.exists()) {
-                if (budget != null && !budget.tryAcquire(SynthesisPurpose.BATCH)) {
-                    onProgress("Daily synthesis budget reached ($done/$total)", done, total)
+            if (isCancelled() || offlineStrict()) {
+                onProgress("Cancelled: built $built, reused $reused, failed $failed, retries $retries", done, total)
+                return counts()
+            }
+            if (inspectAsset(script).health != AssetHealth.VALID) {
+                if (!reserveBatchSlot()) {
+                    onProgress("Daily batch budget reached (built $built, reused $reused, night reserve protected)", done, total)
                     return counts()
                 }
+                val beforeUsed = budget?.snapshot()?.batchUsed ?: 0
                 val res = runCatching { render(script) }.onFailure { if (it is CancellationException) throw it }
-                if (res.isFailure) failed++
+                val afterUsed = budget?.snapshot()?.batchUsed ?: beforeUsed
+                if (afterUsed - beforeUsed > 1) retries += (afterUsed - beforeUsed - 1)
+                if (res.isSuccess) built++ else failed++
                 if (rpmSpacerMs > 0L) delay(rpmSpacerMs)
+            } else {
+                reused++
             }
             done++
-            val suffix = if (failed > 0) " ($failed failed)" else ""
-            onProgress("${script.title} $done/$total$suffix", done, total)
+            val extra =
+                buildString {
+                    if (failed > 0) append(", failed $failed")
+                    if (retries > 0) append(", retries $retries")
+                }
+            onProgress("${script.title} $done/$total · built $built, reused $reused$extra", done, total)
         }
         return counts()
+    }
+
+    /** Avoid double-charging [SynthesisBudget] when [VoicePipeline] already acquires per attempt. */
+    private fun reserveBatchSlot(): Boolean {
+        val b = budget ?: return true
+        return if (voices != null) b.canAcquire(SynthesisPurpose.BATCH) else b.tryAcquire(SynthesisPurpose.BATCH)
     }
 
     fun inspectAsset(script: PrebuiltScript): AssetInspection {
@@ -130,11 +157,12 @@ class AssetFactory(
         isCancelled: () -> Boolean = { false },
     ): Int {
         ensureDirs()
+        if (offlineStrict()) return 0
         var rebuilt = 0
         for (script in scripts) {
-            if (isCancelled()) break
+            if (isCancelled() || offlineStrict()) break
             if (inspectAsset(script).health != AssetHealth.VALID) {
-                if (budget != null && !budget.tryAcquire(SynthesisPurpose.BATCH)) break
+                if (!reserveBatchSlot()) break
                 val ok = runCatching { render(script) }.onFailure { if (it is CancellationException) throw it }.isSuccess
                 if (ok) rebuilt++
                 if (rpmSpacerMs > 0L) delay(rpmSpacerMs)
@@ -145,7 +173,7 @@ class AssetFactory(
 
     /** Re-renders one script (Regenerate All / individual tap). */
     suspend fun regenerate(script: PrebuiltScript): File? {
-        if (budget?.tryAcquire(SynthesisPurpose.BATCH) == false)return null
+        if (offlineStrict() || !reserveBatchSlot()) return null
         return runCatching { render(script) }.onFailure { if (it is CancellationException) throw it }.getOrNull()
     }
 

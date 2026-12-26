@@ -72,6 +72,7 @@ class MediaSessionTrackSensor(
                 activePackage = null
                 return false
             }
+            if (packageName == SELF_PACKAGE) return false
             activePackage = packageName ?: activePackage
             if (latencyMs != null) lastCallbackLatencyMs = latencyMs
             received = System.nanoTime()
@@ -116,6 +117,10 @@ class MediaSessionTrackSensor(
     override suspend fun playContext(uri: String?): Boolean = false
 
     override fun close() = detach()
+
+    companion object {
+        const val SELF_PACKAGE = "com.cavefm"
+    }
 }
 
 /**

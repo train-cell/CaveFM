@@ -64,9 +64,16 @@ class PlaylistsViewModel(
     private val api: SpotifyLibrary,
     private val shoutouts: ShoutoutSource,
     private val clock: TimeProvider,
+    // FIX-02: automatic dedication text must respect the metadata-sharing choice.
+    private val allowMetadata: () -> Boolean = { true },
 ) : ViewModel() {
     /** Production wiring: the three seams come from the manual DI graph. */
-    constructor(graph: AppContainer) : this(graph.spotifyApi, graph.shoutoutSource, graph.clock)
+    constructor(graph: AppContainer) : this(
+        graph.spotifyApi,
+        graph.shoutoutSource,
+        graph.clock,
+        allowMetadata = { graph.settingsRepo.settings.value.allowSourceMetadataToAi },
+    )
 
     private val current = MutableStateFlow(LibraryState())
     val state = current.asStateFlow()
@@ -80,10 +87,10 @@ class PlaylistsViewModel(
                 shoutouts.insert(
                     ShoutoutItem(
                         sender = "Listener Dedication",
-                        message = "Next up by request: " + track.displayName,
-                        requestedTrackUri =
-                            "spotify:track:" + track.id,
+                        message = if (allowMetadata()) "Next up by request: " + track.displayName else "",
+                        requestedTrackUri = "spotify:track:" + track.id,
                         createdAtEpochMs = clock.epochMillis(),
+                        isAutoDedication = true,
                     ),
                 )
             },

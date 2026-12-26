@@ -164,6 +164,39 @@ class BroadcastScheduleController(
         store.putString("quiet_until", musicOnlyUntilMs.toString())
     }
 
+    // NEW-05: music-only counted in whole tracks, reactive so On Air updates immediately.
+    private val musicOnlyTracksFlow = kotlinx.coroutines.flow.MutableStateFlow(0)
+    val musicOnlyTracksState: kotlinx.coroutines.flow.StateFlow<Int> = musicOnlyTracksFlow
+
+    @Volatile private var waitNextFullTrack = false
+
+    fun startMusicOnlyTracks(
+        count: Int,
+        startFromNextFullTrack: Boolean = false,
+    ) {
+        waitNextFullTrack = startFromNextFullTrack
+        musicOnlyTracksFlow.value = count.coerceIn(1, 5)
+    }
+
+    fun musicOnlyTracksRemaining(): Int = musicOnlyTracksFlow.value
+
+    /** Returns true when a naturally finished full track consumed one music-only slot. */
+    fun consumeTrackFinished(): Boolean {
+        val cur = musicOnlyTracksFlow.value
+        if (cur <= 0) return false
+        if (waitNextFullTrack) {
+            waitNextFullTrack = false
+            return false
+        }
+        musicOnlyTracksFlow.value = cur - 1
+        return true
+    }
+
+    fun cancelMusicOnlyTracks() {
+        waitNextFullTrack = false
+        musicOnlyTracksFlow.value = 0
+    }
+
     fun cancelMusicOnly() {
         musicOnlyUntilMs = 0L
         store.putString("quiet_until", "0")
@@ -191,7 +224,8 @@ class BroadcastScheduleController(
         }
     }
 
-    fun isVoiceSuppressed(settings: StationSettings): Boolean = musicOnlyRemainingSec() > 0L || isQuietHours(settings)
+    fun isVoiceSuppressed(settings: StationSettings): Boolean =
+        musicOnlyRemainingSec() > 0L || musicOnlyTracksFlow.value > 0 || isQuietHours(settings)
 
     fun shouldTriggerMorningWakeup(settings: StationSettings): Boolean {
         if (!settings.morningWakeupEnabled) return false

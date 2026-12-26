@@ -134,6 +134,7 @@ class FormatClockAndDirectorTest {
     fun preGenFiresExactlyOnceAt65PercentAndForwardsNextTrack() =
         runTest {
             val h = Harness()
+            h.settingsRepo.update { it.copy(allowSourceMetadataToAi = true) }
             h.attach(this)
             h.director.seedFormatClock(FormatClockState(tracksSinceStinger = 2))
             h.music.queued = TestFixtures.track(id = "t_next", name = "Opr", artist = "Gesaffelstein")

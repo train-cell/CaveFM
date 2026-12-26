@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,24 +26,37 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cavefm.data.db.GuestDedicationEntity
+import com.cavefm.data.db.ShoutoutEntity
 import com.cavefm.domain.defaults.DefaultStationBible
 import com.cavefm.domain.model.DjPersona
+import com.cavefm.domain.model.FormatClockConfig
+import com.cavefm.domain.model.OutputCategory
 import com.cavefm.domain.model.PrebuiltScript
+import com.cavefm.domain.model.StationSettings
 import com.cavefm.radio.AssetCounts
+import com.cavefm.radio.AssetManifestStore
+import com.cavefm.radio.ColumnConfig
+import com.cavefm.radio.PipelineStepperState
+import com.cavefm.radio.WeeklyShow
+import com.cavefm.telemetry.ProductionPreview
 import com.cavefm.ui.components.CaveCard
 import com.cavefm.ui.components.KeyValue
 import com.cavefm.ui.components.ScreenHeading
 import com.cavefm.ui.theme.GlacialCyan
 import com.cavefm.ui.theme.TextMuted
+import com.cavefm.ui.viewmodel.StationUiState
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
-/** Broadcaster roster (with CRUD + Test Voice) and Studio Asset Factory. */
+/** Broadcaster roster, Program Preview, Weekly Shows, Columns, Voice Profiles & Asset Factory. */
 @Composable
 fun StudioScreen(
     personas: List<DjPersona>,
     assetCounts: AssetCounts,
     building: Boolean,
     buildProgress: Pair<String, Float>?,
-    onBuildMissing: () -> Unit,
+    onBuildMissing: (Int?) -> Unit,
     onCancelBuild: () -> Unit,
     onRegenerate: (PrebuiltScript) -> Unit,
     onPreviewScript: (PrebuiltScript) -> Unit,
@@ -51,27 +65,52 @@ fun StudioScreen(
     onDeletePersona: (DjPersona) -> Unit,
     auditioning: Boolean = false,
     auditionResult: String?,
-    preview: com.cavefm.radio.PipelineStepperState = com.cavefm.radio.PipelineStepperState(),
-    formatClockConfig: com.cavefm.domain.model.FormatClockConfig =
-        com.cavefm.domain.model
-            .FormatClockConfig(),
-    pendingShoutouts: List<com.cavefm.data.db.ShoutoutEntity> = emptyList(),
+    preview: PipelineStepperState = PipelineStepperState(),
+    formatClockConfig: FormatClockConfig = FormatClockConfig(),
+    pendingShoutouts: List<ShoutoutEntity> = emptyList(),
+    activeShoutoutsCount: Int = pendingShoutouts.size,
     onCancelShoutout: (Long) -> Unit = {},
     onRetryShoutout: (Long) -> Unit = {},
+    onRescheduleShoutout: ((Long) -> Unit)? = null,
     onCompare: ((DjPersona) -> Unit)? = null,
     onRepair: (() -> Unit)? = null,
     inspections: Map<String, String> = emptyMap(),
     extras: @Composable () -> Unit = {},
-    station: com.cavefm.ui.viewmodel.StationUiState? = null,
-    settings: com.cavefm.domain.model.StationSettings =
-        com.cavefm.domain.model
-            .StationSettings(),
+    station: StationUiState? = null,
+    settings: StationSettings = StationSettings(),
     onRoute: () -> Unit = {},
+    guestDedications: List<GuestDedicationEntity> = emptyList(),
+    onGuestApprove: (Long, String, Boolean) -> Unit = { _, _, _ -> },
+    onGuestReject: (Long) -> Unit = {},
+    onUpdateWeeklyShows: ((List<WeeklyShow>) -> Unit)? = null,
+    onUpdateColumns: ((List<ColumnConfig>) -> Unit)? = null,
+    activeOutputCategory: OutputCategory = OutputCategory.UNKNOWN,
+    onUpdateVoiceProfile: ((String, Float?) -> Unit)? = null,
+    onUpdateDuckProfile: ((String, Float?) -> Unit)? = null,
+    onPreviewVoiceProfile: ((String) -> Unit)? = null,
+    onStopVoicePreview: () -> Unit = {},
+    computeProductionEstimate: ((Int?, Float?, String) -> ProductionPreview.Estimate)? = null,
+    onUpdateCost: (Float?, String) -> Unit = { _, _ -> },
+    starterPreviewNonce: Long = 0L,
 ) {
     var editing by remember { mutableStateOf<DjPersona?>(null) }
     var creating by remember { mutableStateOf(false) }
     var showAssets by remember { mutableStateOf(false) }
+    var showPreviewModal by remember { mutableStateOf(false) }
 
+    LaunchedEffect(starterPreviewNonce) {
+        if (starterPreviewNonce > 0L) showPreviewModal = true
+    }
+
+    if (showPreviewModal && computeProductionEstimate != null) {
+        ProductionPreviewDialog(
+            settings = settings,
+            computeEstimate = computeProductionEstimate,
+            onUpdateCost = onUpdateCost,
+            onDismiss = { showPreviewModal = false },
+            onConfirmBuild = { cap -> onBuildMissing(cap) },
+        )
+    }
     if (creating || editing != null) {
         BroadcasterEditorDialog(
             initial = editing,
@@ -104,8 +143,13 @@ fun StudioScreen(
     ) {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { ScreenHeading("Studio", "Broadcasters & pre-rendered assets") }
-                Button(onClick = { creating = true }) { Text("+ New DJ") }
+                Column(Modifier.weight(1f)) {
+                    ScreenHeading(
+                        stationCopy("Στούντιο", "Studio"),
+                        stationCopy("Εκφωνητές, πρόγραμμα & παραγωγή", "Broadcasters & pre-rendered assets"),
+                    )
+                }
+                Button(onClick = { creating = true }) { Text(stationCopy("+ Νέος DJ", "+ New DJ")) }
             }
         }
         item {
@@ -115,10 +159,7 @@ fun StudioScreen(
                 ProgramPreview(
                     station,
                     settings,
-                    now.format(
-                        java.time.format.DateTimeFormatter
-                            .ofPattern("HH:mm  z", java.util.Locale.ENGLISH),
-                    ),
+                    now.format(DateTimeFormatter.ofPattern("HH:mm  z", Locale.ENGLISH)),
                     now.hour,
                     personas,
                     pendingShoutouts,
@@ -126,13 +167,44 @@ fun StudioScreen(
                     station.currentTrack?.let { rememberInterpolatedProgressMs(it) } ?: 0L,
                     { editing = it },
                     onRoute,
+                    activeCount = activeShoutoutsCount,
                 )
             }
         }
         item { extras() }
-        item { HourRehearsalCard(personas, formatClockConfig, pendingShoutouts.size, now.hour) }
+        if (onUpdateWeeklyShows != null) {
+            item { WeeklyShowsCard(settings.weeklyShows, personas, settings.timezone, onUpdateWeeklyShows) }
+        }
+        if (onUpdateColumns != null) {
+            item { RadioColumnsCard(settings.columnConfigs, settings.weeklyShows, onUpdateColumns) }
+        }
+        if (onUpdateVoiceProfile != null && onPreviewVoiceProfile != null) {
+            item {
+                VoiceProfilesCard(
+                    settings,
+                    activeOutputCategory,
+                    onUpdateVoiceProfile,
+                    onUpdateDuckProfile ?: { _, _ -> },
+                    onPreviewVoiceProfile,
+                    onStopVoicePreview,
+                )
+            }
+        }
+        item { HourRehearsalCard(personas, formatClockConfig, activeShoutoutsCount, now.hour, settings.columnConfigs) }
         if (pendingShoutouts.isNotEmpty()) {
-            item { ShoutoutInboxCard(pendingShoutouts, onCancelShoutout, onRetryShoutout) }
+            item {
+                ShoutoutInboxCard(
+                    pendingShoutouts,
+                    onCancelShoutout,
+                    onRetryShoutout,
+                    station,
+                    onRescheduleShoutout,
+                    activeShoutoutsCount,
+                )
+            }
+        }
+        if (guestDedications.any { it.status == "pending" }) {
+            item { GuestInboxCard(guestDedications, onGuestApprove, onGuestReject) }
         }
         item {
             CaveCard {
@@ -143,30 +215,24 @@ fun StudioScreen(
                 KeyValue("Fallbacks", "${assetCounts.fallbacks}/10")
                 if (inspections.isNotEmpty()) {
                     Text(
-                        inspections.values
-                            .groupingBy {
-                                it
-                            }.eachCount()
-                            .entries
-                            .joinToString(" · ") { "${it.value} ${it.key.lowercase()}" },
+                        inspections.values.groupingBy { it }.eachCount().entries.joinToString(
+                            " · ",
+                        ) { "${it.value} ${it.key.lowercase()}" },
                         color = TextMuted,
                     )
-                    if (onRepair != null &&
-                        inspections.values.any {
-                            it != "VALID"
-                        }
-                    ) {
+                    if (onRepair != null && inspections.values.any { it != "VALID" }) {
                         TextButton(onClick = onRepair, enabled = !building) { Text("Rebuild unhealthy clips") }
                     }
                 }
                 if (building && buildProgress != null) {
                     LinearProgressIndicator(progress = { buildProgress.second }, modifier = Modifier.fillMaxWidth())
                 }
-                buildProgress?.let {
-                    Text(it.first, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = TextMuted)
-                }
+                buildProgress?.let { Text(it.first, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = TextMuted) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onBuildMissing, enabled = !building) { Text("Build Missing") }
+                    Button(
+                        onClick = { if (computeProductionEstimate != null) showPreviewModal = true else onBuildMissing(null) },
+                        enabled = !building,
+                    ) { Text("Build Missing") }
                     if (building) {
                         TextButton(onClick = onCancelBuild) { Text("Cancel") }
                     } else {
@@ -190,10 +256,7 @@ fun StudioScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            inspections[
-                                com.cavefm.radio.AssetManifestStore
-                                    .keyOf(script),
-                            ]?.let { Text(it, color = GlacialCyan) }
+                            inspections[AssetManifestStore.keyOf(script)]?.let { Text(it, color = GlacialCyan) }
                             Text(script.text, fontSize = 12.sp, color = TextMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                         TextButton(onClick = { onPreviewScript(script) }) { Text("Play") }
@@ -207,39 +270,12 @@ fun StudioScreen(
             item {
                 CaveCard {
                     if (auditioning) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    auditionResult?.let {
-                        Text(it, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = GlacialCyan)
-                    }
+                    auditionResult?.let { Text(it, fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = GlacialCyan) }
                 }
             }
         }
         items(personas, key = { it.id }) { persona ->
             PersonaCard(persona, auditioning, onAudition, onEdit = { editing = persona })
         }
-    }
-}
-
-@Composable
-private fun PersonaCard(
-    persona: DjPersona,
-    auditioning: Boolean,
-    onAudition: (DjPersona) -> Unit,
-    onEdit: () -> Unit,
-) {
-    CaveCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(persona.name, fontWeight = FontWeight.Bold)
-                Text(persona.subtitle, fontSize = 12.sp, color = TextMuted)
-            }
-            TextButton(onClick = { onAudition(persona) }, enabled = !auditioning) {
-                Text(if (auditioning) "Working…" else "Test Voice")
-            }
-            TextButton(onClick = onEdit) { Text("Edit") }
-        }
-        KeyValue("Shift", "${persona.startHour}:00–${persona.endHour}:00")
-        KeyValue("Voice", persona.voiceName)
-        KeyValue("FX", persona.fxPreset.name)
-        persona.assignedPlaylistName?.let { KeyValue("Playlist", it, GlacialCyan) }
     }
 }

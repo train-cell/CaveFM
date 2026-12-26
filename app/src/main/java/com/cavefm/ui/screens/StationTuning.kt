@@ -78,11 +78,17 @@ import kotlinx.coroutines.launch
             q = it.take(100)
             matches = emptyList()
         }, label = { Text("City search · Open-Meteo") })
-        TextButton(enabled = q.trim().length >= 2, onClick = {
+        TextButton(enabled = q.trim().length >= 2 && !s.offlineStrict, onClick = {
             val entered = q
             scope.launch {
                 status = "Searching…"
-                val result = runCatching { OpenMeteoGeocoder(graph.http).search(entered) }
+                val result =
+                    runCatching {
+                        OpenMeteoGeocoder(
+                            graph.http,
+                            offlineStrict = { graph.settingsRepo.settings.value.offlineStrict },
+                        ).search(entered)
+                    }
                 if (entered == q) {
                     matches = result.getOrNull().orEmpty()
                     status =
@@ -95,7 +101,7 @@ import kotlinx.coroutines.launch
                     status = ""
                 }
             }
-        }) { Text("Find city") }
+        }) { Text(if (s.offlineStrict) "Offline strict (blocked)" else "Find city") }
         if (status.isNotBlank())Text(status, color = TextMuted)
         matches.take(6).forEach { city ->
             TextButton(onClick = {

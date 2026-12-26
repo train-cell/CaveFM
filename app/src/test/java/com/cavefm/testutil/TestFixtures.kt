@@ -1,8 +1,10 @@
 package com.cavefm.testutil
 
 import com.cavefm.core.KeyValueStore
+import com.cavefm.domain.model.ArmedBreak
 import com.cavefm.domain.model.DjPersona
 import com.cavefm.domain.model.FxPreset
+import com.cavefm.domain.model.SegmentType
 import com.cavefm.domain.model.StationSettings
 import com.cavefm.domain.model.TrackInfo
 
@@ -60,5 +62,26 @@ object TestFixtures {
         durationMs = durationMs,
         progressMs = progressMs,
         isPlaying = isPlaying,
+    )
+
+    fun armed(
+        trackId: String = "t1",
+        segment: SegmentType = SegmentType.TRACK_BRIDGE,
+        transcript: String = "Test break",
+        persona: String = "Echo",
+    ) = ArmedBreak(
+        armedForTrackId = trackId,
+        segmentType = segment,
+        filePath = "",
+        transcript = transcript,
+        personaName = persona,
+        llmModel = "",
+        ttsModel = "",
+        ttsKeyId = "",
+        llmKeyId = "",
+        llmMs = 0,
+        ttsMs = 0,
+        dspMs = 0,
+        durationSec = 6f,
     )
 }

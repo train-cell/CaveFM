@@ -36,6 +36,7 @@ class LiveBreakFactory(
         com.cavefm.brain.VoicePipeline(tts, {
             router
         }, { localRegistryProvider?.invoke() }, clock),
+    private val bedDuckDbFor: (() -> Float)? = null,
 ) : BreakFactory {
     fun refresh(
         scripts: ScriptGenerator,
@@ -46,7 +47,15 @@ class LiveBreakFactory(
     }
 
     override suspend fun produce(request: BreakRequest): BreakArtifact {
-        if (!request.settings.freestyle) prebuiltFor(request.segment)?.let { return it }
+        if (request.settings.offlineStrict || !request.settings.freestyle) {
+            prebuiltFor(request.segment)?.let { return it }
+            if (request.settings.offlineStrict) {
+                throw com.cavefm.brain.ProviderException(
+                    com.cavefm.brain.ProviderError
+                        .Offline("Strict offline mode"),
+                )
+            }
+        }
         return try {
             renderLive(request)
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -59,11 +68,20 @@ class LiveBreakFactory(
     }
 
     private suspend fun renderLive(request: BreakRequest): BreakArtifact {
+        val guard: () -> Boolean = { !request.metadataAllowedAtStart || request.privacyRecheck() }
+        if (!guard()) throw kotlinx.coroutines.CancellationException("privacy_revoked")
         val llmStart = clock.epochMillis()
         val lan = request.settings.localLanAi
         val script =
             scripts.generatePreferred(
-                ScriptRequest(request.persona, request.settings, request.context, request.twoSpeaker),
+                ScriptRequest(
+                    request.persona,
+                    request.settings,
+                    request.context,
+                    request.twoSpeaker,
+                    request.metadataAllowedAtStart,
+                    request.privacyRecheck,
+                ),
                 localRegistryProvider,
             )
         val llmMs = clock.epochMillis() - llmStart
@@ -85,7 +103,7 @@ class LiveBreakFactory(
         val split = turns.size in 2..6 && request.segment == SegmentType.CALLER_BIT && request.secondVoice == null
         val (ttsSel, audio) =
             if (split) {
-                renderCaller(request, turns, requireNotNull(callerVoice))
+                renderCaller(request, turns, requireNotNull(callerVoice), guard)
             } else {
                 voices.render(
                     lan,
@@ -96,6 +114,7 @@ class LiveBreakFactory(
                         callerVoice = callerVoice,
                     ),
                     com.cavefm.brain.SynthesisPurpose.LIVE,
+                    privacyGuard = guard,
                 )
             }
         val ttsMs = clock.epochMillis() - ttsStart
@@ -117,7 +136,8 @@ class LiveBreakFactory(
                 val bed =
                     com.cavefm.audio.dsp.MusicalBedSynth
                         .generate(style, audio.sampleRate)
-                mastered = BroadcastDspChain.mixWithBed(mastered, bed, audio.sampleRate, request.settings.audio.bedDuckDb)
+                val duckDb = bedDuckDbFor?.invoke() ?: request.settings.audio.bedDuckDb
+                mastered = BroadcastDspChain.mixWithBed(mastered, bed, audio.sampleRate, duckDb)
             }
         }
         val gainDb = request.settings.audio.voiceGainDb
@@ -169,6 +189,7 @@ class LiveBreakFactory(
         request: BreakRequest,
         turns: List<com.cavefm.audio.dsp.SpeakerTurn>,
         caller: String,
+        guard: () -> Boolean,
     ): Pair<com.cavefm.brain.RouterSelection, com.cavefm.brain.TtsAudio> {
         var selection: com.cavefm.brain.RouterSelection? = null
         var frames = 0
@@ -180,6 +201,7 @@ class LiveBreakFactory(
                         request.settings.localLanAi,
                         com.cavefm.brain.TtsPrompt(request.persona.directorsNote, turn.text, voiceName = voice),
                         com.cavefm.brain.SynthesisPurpose.LIVE,
+                        privacyGuard = guard,
                     )
                 selection = sel
                 val pcm = BroadcastDspV2.resampleFloat(audio.samples, audio.sampleRate, 24000)

@@ -82,11 +82,13 @@ data class GeocodedCity(
 class OpenMeteoGeocoder(
     private val http: OkHttpClient,
     private val baseUrl: String = "https://geocoding-api.open-meteo.com/v1/search",
+    private val offlineStrict: () -> Boolean = { false },
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun search(query: String): List<GeocodedCity> =
         withContext(Dispatchers.IO) {
+            if (offlineStrict()) return@withContext emptyList()
             val clean = query.trim()
             if (clean.length < 2) return@withContext emptyList()
             val encoded = URLEncoder.encode(clean, "UTF-8")

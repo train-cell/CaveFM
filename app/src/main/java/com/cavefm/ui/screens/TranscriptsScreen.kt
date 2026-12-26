@@ -30,7 +30,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -42,11 +41,7 @@ import com.cavefm.data.db.BroadcastLogEntity
 import com.cavefm.ui.components.CaveCard
 import com.cavefm.ui.components.CaveChip
 import com.cavefm.ui.components.ScreenHeading
-import com.cavefm.ui.theme.ArmedAmber
-import com.cavefm.ui.theme.BroadcastCrimson
-import com.cavefm.ui.theme.CavernCobalt
 import com.cavefm.ui.theme.GlacialCyan
-import com.cavefm.ui.theme.MonitoringEmerald
 import com.cavefm.ui.theme.TextMuted
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -84,6 +79,7 @@ fun TranscriptsScreen(
     onShareWav: (BroadcastLogEntity) -> Unit = {},
     onBookmark: (BroadcastLogEntity) -> Unit = {},
     onShareQuote: (BroadcastLogEntity) -> Unit = {},
+    onOpenWhyNotAired: (() -> Unit)? = null,
 ) {
     var filter by rememberSaveable { mutableStateOf("ALL") }
     var module by rememberSaveable { mutableStateOf("ALL") }
@@ -149,11 +145,19 @@ fun TranscriptsScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(Modifier.fillMaxWidth()) {
-            Column(Modifier.weight(1f)) { ScreenHeading("Transcripts & Logs", "Broadcast log, Hall of Fame & debug console") }
-            TextButton(onClick = { sharePreview = true }) { Text("Share Logs") }
+            Column(Modifier.weight(1f)) {
+                ScreenHeading(
+                    stationCopy("Αρχείο & Logs", "Transcripts & Logs"),
+                    stationCopy("Ιστορικό εκπομπής, Hall of Fame & διάγνωση", "Broadcast log, Hall of Fame & debug console"),
+                )
+            }
+            onOpenWhyNotAired?.let { openWhy ->
+                TextButton(onClick = openWhy) { Text(stationCopy("Γιατί σιωπή;", "Why silent?")) }
+            }
+            TextButton(onClick = { sharePreview = true }) { Text(stationCopy("Κοινοποίηση", "Share Logs")) }
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(FILTERS) { (key, label) -> CaveChip(label, filter == key) { filter = key } }
+            items(FILTERS) { (key, enLabel) -> CaveChip(localizedLogFilter(key, enLabel), filter == key) { filter = key } }
         }
         if (filter == "DEBUG") {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -185,20 +189,34 @@ fun TranscriptsScreen(
                 }
             }
         } else if (visible.isEmpty()) {
-            CaveCard { Text("No segments aired yet for this filter.", color = TextMuted, fontSize = 13.sp) }
+            CaveCard {
+                Text(
+                    stationCopy("Δεν υπάρχουν εκφωνήσεις ακόμη για αυτό το φίλτρο.", "No segments aired yet for this filter."),
+                    color = TextMuted,
+                    fontSize = 13.sp,
+                )
+            }
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(visible, key = { it.id }) { entry ->
                     val canReplay = entry.id in replayableIds
                     val expanded = expandedId == entry.id
                     val saved = !entry.savedPath.isNullOrBlank()
+                    val segEnum =
+                        remember(entry.segmentType) {
+                            runCatching {
+                                com.cavefm.domain.model.SegmentType
+                                    .valueOf(entry.segmentType)
+                            }.getOrNull()
+                        }
+                    val segHuman = if (segEnum != null) segmentName(segEnum) else entry.segmentType.replace('_', ' ')
                     CaveCard(Modifier.clickable { expandedId = if (expanded) null else entry.id }) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Box(Modifier.width(4.dp).height(76.dp).background(personaAccent(entry.personaName)))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(Modifier.fillMaxWidth()) {
                                     Text(
-                                        "${entry.personaName} • ${entry.segmentType.replace('_', ' ')}",
+                                        "${entry.personaName} • $segHuman",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = GlacialCyan,
@@ -224,13 +242,15 @@ fun TranscriptsScreen(
                                     )
                                 }
                                 Text(
-                                    entry.transcript.ifBlank { "(Pre-rendered audio asset)" },
+                                    entry.transcript.ifBlank { stationCopy("(Τοπικό προετοιμασμένο clip)", "(Pre-rendered audio asset)") },
                                     fontSize = 14.sp,
                                     maxLines = if (expanded) Int.MAX_VALUE else 4,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    "LLM ${entry.llmMs}ms • TTS ${entry.ttsMs}ms • DSP ${entry.dspMs}ms • ${entry.llmModel}/${entry.llmKeyId}",
+                                    "LLM ${entry.llmMs}ms • TTS ${entry.ttsMs}ms • DSP ${entry.dspMs}ms • " +
+                                        "${entry.llmModel}/${entry.llmKeyId}" +
+                                        if (expanded) " • [${entry.segmentType}]" else "",
                                     fontSize = 10.sp,
                                     fontFamily = FontFamily.Monospace,
                                     color = TextMuted,
@@ -256,19 +276,3 @@ fun TranscriptsScreen(
         }
     }
 }
-
-private fun logLevelColor(line: String): Color =
-    when {
-        "[E]" in line -> BroadcastCrimson
-        "[W]" in line -> ArmedAmber
-        "[I]" in line -> GlacialCyan
-        else -> TextMuted
-    }
-
-private fun personaAccent(name: String): Color =
-    when (name.lowercase()) {
-        "static" -> GlacialCyan
-        "vex" -> CavernCobalt
-        "echo" -> MonitoringEmerald
-        else -> ArmedAmber
-    }

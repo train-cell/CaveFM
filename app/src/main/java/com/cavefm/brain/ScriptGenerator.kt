@@ -16,6 +16,8 @@ data class ScriptRequest(
     val settings: StationSettings,
     val context: BroadcastContext,
     val twoSpeaker: Boolean,
+    val metadataAllowedAtStart: Boolean = true,
+    val privacyRecheck: () -> Boolean = { metadataAllowedAtStart },
 )
 
 data class GeneratedScript(
@@ -62,12 +64,21 @@ class ScriptGenerator(
         request: ScriptRequest,
         localRegistryProvider: (() -> AiProviderRegistry?)?,
     ): GeneratedScript {
+        if (request.settings.offlineStrict) {
+            throw ProviderException(ProviderError.Offline("Strict offline mode blocks all network LLM calls"))
+        }
         val lan = request.settings.localLanAi
-        if (!lan.enabled)return generate(request)
+        if (!lan.enabled) return generate(request)
         val registry = localRegistryProvider?.invoke()
-        val user = prompts.userContext(request.context, request.wordLimit())
         try {
             repeat(MAX_CONTENT_REPAIRS) { attempt ->
+                if (request.metadataAllowedAtStart && !request.privacyRecheck()) {
+                    throw CancellationException("privacy_revoked")
+                }
+                val safeCtx =
+                    com.cavefm.music.MetadataPrivacyGate
+                        .sanitizeContext(request.context, request.privacyRecheck())
+                val user = prompts.userContext(safeCtx, request.wordLimit())
                 val res = requireNotNull(registry).completeLlm(LlmPrompt(system(request), user, lan.llmModel))
                 val text = clean(res.text, request)
                 if (text.isNotBlank() && !request.repeated(text)) {
@@ -97,9 +108,11 @@ class ScriptGenerator(
     }
 
     suspend fun generate(request: ScriptRequest): GeneratedScript {
+        if (request.settings.offlineStrict) {
+            throw ProviderException(ProviderError.Offline("Strict offline mode blocks cloud LLM calls"))
+        }
         check(request.settings.localLanAi.permitsCloud)
         var system = system(request)
-        val user = prompts.userContext(request.context, request.wordLimit())
         var repairs = 0
         var providerAttempts = 0
         var lastError: Throwable? = null
@@ -107,6 +120,13 @@ class ScriptGenerator(
         val timedOutModels = mutableSetOf<String>()
 
         while (providerAttempts < MAX_PROVIDER_ATTEMPTS) {
+            if (request.metadataAllowedAtStart && !request.privacyRecheck()) {
+                throw CancellationException("privacy_revoked")
+            }
+            val safeCtx =
+                com.cavefm.music.MetadataPrivacyGate
+                    .sanitizeContext(request.context, request.privacyRecheck())
+            val user = prompts.userContext(safeCtx, request.wordLimit())
             val selection = router.selectLlm(excludeModels = timedOutModels, excludePairs = triedPairs)
             providerAttempts++
             val started = clock.epochMillis()

@@ -12,6 +12,7 @@ import android.os.Debug
 import android.os.StatFs
 import com.cavefm.core.TimeProvider
 import com.cavefm.domain.model.DeviceHealth
+import com.cavefm.domain.model.OutputCategory
 import com.cavefm.domain.model.StationAlert
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,10 +31,9 @@ data class BatterySnapshot(
 )
 
 /**
- * 24/7 Android device hardware safety probe: battery %, temperature (with 2.5 °C
- * hysteresis to avoid alert flapping), disk, cache, memory, Bluetooth A2DP
- * and uptime. Emits [StationAlert.ThermalWarning] at >= 42.0 °C (clears at
- * <= 39.5 °C) and [StationAlert.DiskLow] below 500 MB.
+ * 24/7 Android device hardware safety probe: battery %, temperature (2.5 °C
+ * hysteresis), disk, cache, real VmRSS vs JVM+native heap (FIX-20),
+ * confirmed output category (NEW-18), and monotonic process uptime (FIX-20).
  */
 class DeviceHealthProbe(
     private val context: Context,
@@ -52,7 +52,7 @@ class DeviceHealthProbe(
     private var thermalActive = false
     private var thermalCriticalActive = false
     private var diskLowActive = false
-    private val startedAtEpochMs = clock.epochMillis()
+    private val startedAtMonoMs = clock.monotonicMillis()
 
     @SuppressLint("MissingPermission")
     fun poll() {
@@ -61,6 +61,8 @@ class DeviceHealthProbe(
         val freeMb = stat.availableBytes / (1024L * 1024L)
         val (cacheMb, cacheFiles) = cacheStats()
         val heapMb = (Debug.getNativeHeapAllocatedSize() + Runtime.getRuntime().totalMemory()) / (1024L * 1024L)
+        val rssMb = readVmRssMb() ?: heapMb
+        val category = detectOutputCategory()
         val snapshot =
             DeviceHealth(
                 batteryPct = battery?.pct ?: -1,
@@ -70,19 +72,18 @@ class DeviceHealthProbe(
                 diskFreeMb = freeMb,
                 cacheMb = cacheMb,
                 cacheFiles = cacheFiles,
-                memoryRssMb = heapMb,
+                memoryRssMb = rssMb,
+                heapMb = heapMb,
                 btSpeakerName = btSpeakerName(),
-                uptimeSec = ((clock.epochMillis() - startedAtEpochMs) / 1000L).coerceAtLeast(0L),
+                outputCategory = category,
+                uptimeSec = ((clock.monotonicMillis() - startedAtMonoMs) / 1000L).coerceAtLeast(0L),
             )
         _health.value = snapshot
         guardThermal(snapshot.batteryTempC)
         guardDisk(snapshot.diskFreeMb)
     }
 
-    /**
-     * Pure thermal hysteresis state machine:
-     * triggers at >= [thermalWarnC] and clears only at <= [thermalWarnC] - [thermalHysteresisC].
-     */
+    /** Pure thermal hysteresis state machine: triggers >= [thermalWarnC], clears <= [thermalWarnC] - [thermalHysteresisC]. */
     fun guardThermal(tempC: Float): Boolean {
         if (tempC < 0f) return thermalActive
         if (!thermalCriticalActive && tempC >= THERMAL_CRITICAL_C) {
@@ -121,6 +122,63 @@ class DeviceHealthProbe(
         files.forEach { bytes += it.length() }
         return bytes / (1024L * 1024L) to files.size
     }
+
+    /** FIX-20: Reads Linux /proc/self/status VmRSS in MB; returns null outside Linux/Android. */
+    private fun readVmRssMb(): Long? =
+        runCatching {
+            val status = File("/proc/self/status")
+            if (!status.canRead()) return@runCatching null
+            val line = status.useLines { seq -> seq.firstOrNull { it.startsWith("VmRSS:") } } ?: return@runCatching null
+            val kb =
+                Regex("(\\d+)")
+                    .find(line)
+                    ?.groupValues
+                    ?.getOrNull(1)
+                    ?.toLongOrNull() ?: return@runCatching null
+            kb / 1024L
+        }.getOrNull()
+
+    /** NEW-18 & FIX-15: Classifies output category without collecting device identifiers. */
+    @SuppressLint("MissingPermission")
+    fun detectOutputCategory(): OutputCategory =
+        runCatching {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            val hasBt =
+                outputs.any {
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER)
+                }
+            val hasHeadphones =
+                outputs.any {
+                    it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                        it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                        it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && it.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+                }
+            when {
+                hasHeadphones -> OutputCategory.HEADPHONES
+                hasBt -> OutputCategory.BLUETOOTH
+                outputs.any { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER } -> OutputCategory.SPEAKER
+                else -> OutputCategory.UNKNOWN
+            }
+        }.getOrDefault(OutputCategory.UNKNOWN)
+
+    /** FIX-15: Best-effort check whether music playback is actively routed to Bluetooth A2DP. */
+    @SuppressLint("MissingPermission")
+    fun isBluetoothRouteConfirmed(): Boolean =
+        runCatching {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val btCount =
+                am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).count {
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER)
+                }
+            // Only treat route as unambiguous when a single BT output is connected and A2DP is active.
+            btCount == 1 &&
+                @Suppress("DEPRECATION")
+                am.isBluetoothA2dpOn
+        }.getOrDefault(false)
 
     @SuppressLint("MissingPermission")
     private fun btSpeakerName(): String? =

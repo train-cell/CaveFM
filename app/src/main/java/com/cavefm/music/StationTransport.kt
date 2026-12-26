@@ -2,8 +2,6 @@ package com.cavefm.music
 
 import android.content.Context
 import android.media.MediaPlayer
-import android.net.Uri
-import com.cavefm.audio.dsp.WavCodec
 import com.cavefm.di.RadioGraph
 import com.cavefm.di.StorageGraph
 import com.cavefm.domain.model.DirectorPhase
@@ -12,7 +10,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -22,6 +22,7 @@ class StationTransport(
     private val graph: RadioGraph,
     private val storage: StorageGraph,
     private val scope: CoroutineScope,
+    private val clock: com.cavefm.core.TimeProvider,
 ) {
     private var player: MediaPlayer? = null
     private val local get() = graph.localFolderSource
@@ -34,22 +35,46 @@ class StationTransport(
 
     @Volatile private var running = false
 
-    @Volatile var problem: String? = null
-        private set
+    @Volatile private var userPaused = false
+    val isUserPaused: Boolean get() = userPaused
+
+    @Volatile private var systemPausedForLoss = false
+
+    @Volatile private var systemPausedGen = -1L
+
+    @Volatile private var wasPlayingBeforeError = false
+
+    private val problemFlow = MutableStateFlow<SourceProblem?>(null)
+    val problemState: StateFlow<SourceProblem?> = problemFlow.asStateFlow()
+
+    @Volatile private var lastSuccessEpochMs = 0L
+
+    fun lastSuccess(): Long = lastSuccessEpochMs
+
+    fun setProblem(p: SourceProblem?) {
+        problemFlow.value = p
+    }
 
     fun select(type: MusicSourceType) {
-        if (type == MusicSourceType.DEMO && source != type)returnTo = source
-        if (type != MusicSourceType.DEMO)returnTo = null
+        if (type == MusicSourceType.DEMO && source != type) {
+            returnTo = if (SourceResolver.isConfiguredSource(source, graph, storage)) source else null
+        }
+        if (type != MusicSourceType.DEMO) returnTo = null
         source = type
+        userPaused = false
+        systemPausedForLoss = false
+        icyFallback.cancelPending()
         release()
         graph.activate(type)
-        if (!running)return
+        if (!running) return
         startMedia()
     }
 
     fun start() {
-        if (running)return
+        if (running) return
         running = true
+        userPaused = false
+        systemPausedForLoss = false
         val requested =
             runCatching {
                 MusicSourceType.valueOf(storage.settingsRepo.settings.value.musicSource)
@@ -59,15 +84,23 @@ class StationTransport(
 
     fun stop() {
         running = false
+        userPaused = false
+        systemPausedForLoss = false
+        icyFallback.cancelPending()
         release()
         graph.musicSource.close()
-        if (source == MusicSourceType.DEMO) restore()
+        if (source == MusicSourceType.DEMO) restoreAfterDemo()
     }
 
-    private fun restore() {
-        val previous = returnTo ?: MusicSourceType.SPOTIFY
-        storage.settingsRepo.update { it.copy(musicSource = previous.name) }
-        select(previous)
+    private fun restoreAfterDemo() {
+        val previous = returnTo
+        returnTo = null
+        if (previous != null) {
+            storage.settingsRepo.update { it.copy(musicSource = previous.name) }
+            select(previous)
+        } else {
+            graph.demoSource.markCompleted()
+        }
     }
 
     private fun release() {
@@ -76,8 +109,10 @@ class StationTransport(
         job = null
         player?.release()
         player = null
-        problem = null
+        wasPlayingBeforeError = false
+        setProblem(null)
         local.reportPlayback(null, false)
+        graph.icySource.reportPlayerState(playing = false, buffering = false, error = false)
     }
 
     suspend fun control(command: PlaybackCommand): Boolean =
@@ -85,15 +120,22 @@ class StationTransport(
             val id = generation
             val selected = source
             val state = graph.director.state.value
-            if (!running || state.outputLost || state.phase == DirectorPhase.ON_AIR)return@withContext false
+            if (!running || state.outputLost || state.phase == DirectorPhase.ON_AIR) return@withContext false
+            if (command == PlaybackCommand.PAUSE) {
+                userPaused = true
+                systemPausedForLoss = false
+                icyFallback.cancelPending()
+            } else if (command == PlaybackCommand.PLAY) {
+                userPaused = false
+            }
             val ok =
                 when (source) {
                     MusicSourceType.SPOTIFY -> graph.spotifyApi.control(command)
                     MusicSourceType.LOCAL_FOLDER -> controlFolder(command)
                     else -> false
                 }
-            if (!ok || source != selected || (source == MusicSourceType.SPOTIFY && id != generation))return@withContext false
-            if (command.changesQueue)graph.director.queueChanged() else graph.director.wake()
+            if (!ok || source != selected || (source == MusicSourceType.SPOTIFY && id != generation)) return@withContext false
+            if (command.changesQueue) graph.director.queueChanged() else graph.director.wake()
             true
         }
 
@@ -101,13 +143,14 @@ class StationTransport(
         val output = player ?: return false
         when (command) {
             PlaybackCommand.NEXT, PlaybackCommand.PREVIOUS -> {
-                val target = if (command == PlaybackCommand.NEXT)local.advanceNext() else local.advancePrevious()
-                if (target == null)return false
+                val target = if (command == PlaybackCommand.NEXT) local.advanceNext() else local.advancePrevious()
+                if (target == null) return false
+                userPaused = false
                 release()
                 startMedia()
             }
             PlaybackCommand.PLAY, PlaybackCommand.PAUSE -> {
-                if (command == PlaybackCommand.PLAY)output.start() else output.pause()
+                if (command == PlaybackCommand.PLAY) output.start() else output.pause()
                 local.reportPlayback(output.currentPosition.toLong(), output.isPlaying)
             }
             PlaybackCommand.SHUFFLE_ON, PlaybackCommand.SHUFFLE_OFF -> local.setShuffle(command == PlaybackCommand.SHUFFLE_ON)
@@ -119,7 +162,7 @@ class StationTransport(
 
     fun next() {
         if (running && source == MusicSourceType.LOCAL_FOLDER) {
-            if (!local.repeatOne)local.advanceNext()
+            if (!local.repeatOne) local.advanceNext()
             release()
             startMedia()
         }
@@ -130,106 +173,111 @@ class StationTransport(
         job =
             scope.launch(Dispatchers.Main.immediate) {
                 try {
-                    val uri =
-                        when (source) {
-                            MusicSourceType.LOCAL_FOLDER ->
-                                withContext(Dispatchers.IO) {
-                                    local.state()?.id?.let(Uri::parse) ?: error("Choose a readable music folder")
-                                }
-                            MusicSourceType.ICY_STREAM -> {
-                                val url =
-                                    storage.settingsRepo.settings.value.icyStreamUrl
-                                        .trim()
-                                require(url.startsWith("https://") && Uri.parse(url).host != null)
-                                Uri.parse(url)
-                            }
-                            MusicSourceType.DEMO -> withContext(Dispatchers.IO) { AndroidLibrary(context).demoBed() }
-                            else -> return@launch
-                        }
-                    if (generation != id)return@launch
+                    val uri = SourceResolver.resolveUri(context, source, graph, storage, ::setProblem) ?: return@launch
+                    if (generation != id) return@launch
                     val output = MediaPlayer()
                     player = output
-                    output.setOnErrorListener { _, _, _ ->
-                        if (id == generation) {
-                            problem = "Playback unavailable. Check source and retry."
-                            local.reportPlayback(null, false)
-                        }
-                        true
-                    }
-                    output.setOnCompletionListener {
-                        if (id == generation) {
-                            if (source == MusicSourceType.DEMO) {
-                                restore()
-                            } else if (source == MusicSourceType.LOCAL_FOLDER) {
-                                next()
-                            }
-                        }
-                    }
-                    output.setOnPreparedListener {
-                        if (id == generation) {
-                            if (source == MusicSourceType.DEMO)graph.demoSource.start()
-                            if (!graph.director.state.value.outputLost)it.start()
-                            if (source == MusicSourceType.LOCAL_FOLDER)local.reportPlayback(0, it.isPlaying)
-                            graph.director.wake()
-                        }
-                    }
+                    bindPlayer(output, id)
                     output.setDataSource(context, uri)
                     output.prepareAsync()
-                    if (source == MusicSourceType.ICY_STREAM) {
-                        launch(Dispatchers.IO) {
-                            while (id == generation) {
-                                graph.icySource.pollMetadataOnce()
-                                graph.director.wake()
-                                delay(12000)
-                            }
-                        }
-                    }
-                    var index = 0
-                    val slots = listOf(1500 to "static", 23500 to "vex", 46000 to "echo")
-                    while (id == generation) {
-                        delay(250)
-                        val pos = runCatching { if (output.isPlaying)output.currentPosition else -1 }.getOrDefault(-1)
-                        if (source == MusicSourceType.LOCAL_FOLDER && pos >= 0)local.reportPlayback(pos.toLong(), true)
-                        if (source == MusicSourceType.DEMO && index < slots.size && pos >= slots[index].first) {
-                            val clip = slots[index++].second
-                            launch(Dispatchers.Default) { playIdent(clip) }
-                        }
-                    }
-                } catch (
-                    e: CancellationException,
-                ) {
+                    SourceResolver.runMediaLoop(context, output, { id == generation }, source, graph, storage, this)
+                } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    if (id == generation)problem = "Cannot open source. Check access and retry."
+                    if (id == generation) setProblem(SourceResolver.openFailureProblem(source))
                 }
             }
     }
 
-    private suspend fun playIdent(name: String) {
-        val wav = context.assets.open("demo/$name.wav").use { WavCodec.decode(it.readBytes()) }
-        val state = graph.director.state.value
-        if (state.muted || state.outputLost || state.phase == DirectorPhase.STOPPED)return
-        val pcm = FloatArray(wav.samples.size) { wav.samples[it] / 32768f }
-        graph.player.play(pcm, wav.sampleRate)
+    private fun bindPlayer(
+        output: MediaPlayer,
+        id: Long,
+    ) = SourceResolver.bindPlayer(
+        output,
+        { id == generation },
+        { source },
+        graph,
+        storage,
+        { wasPlayingBeforeError },
+        { userPaused },
+        {
+            lastSuccessEpochMs = clock.epochMillis()
+            setProblem(null)
+            icyFallback.cancelPending()
+            wasPlayingBeforeError = true
+        },
+        ::setProblem,
+        { icyFallback.schedule(id) },
+        ::restoreAfterDemo,
+        ::next,
+    )
+
+    private val icyFallback by lazy {
+        IcyFallbackController(
+            scope,
+            storage,
+            { it == generation },
+            { source },
+            { !graph.director.state.value.outputLost },
+            { userPaused },
+            ::setProblem,
+            ::select,
+            { local.treeUri().isNotBlank() && !local.permissionRevoked && local.catalog().isNotEmpty() },
+            { returnTo = MusicSourceType.ICY_STREAM },
+        )
     }
 
-    suspend fun pause() =
+    fun returnToStream() = icyFallback.returnToStream()
+
+    fun icyFallbackActive(): Boolean = icyFallback.active()
+
+    fun demoReturnSource(): MusicSourceType? = returnTo
+
+    /** NEW-16: Immediately terminates active ICY stream and pending fallback when strict offline activates. */
+    fun stopIfNetworkSource() {
+        icyFallback.cancelPending()
+        if (source == MusicSourceType.ICY_STREAM) {
+            release()
+            graph.icySource.close()
+        }
+    }
+
+    suspend fun pauseForOutputLoss(): Boolean =
         withContext(Dispatchers.Main.immediate) {
-            val output = player ?: return@withContext false
-            if (!output.isPlaying)return@withContext false
-            val pos = output.currentPosition
+            icyFallback.cancelPending()
+            val output = player
+            if (output == null || !output.isPlaying || userPaused) {
+                systemPausedForLoss = false
+                return@withContext false
+            }
             output.pause()
-            local.reportPlayback(pos.toLong(), false)
+            systemPausedForLoss = true
+            systemPausedGen = generation
+            local.reportPlayback(output.currentPosition.toLong(), false)
             true
+        }
+
+    suspend fun pause(): Boolean =
+        withContext(Dispatchers.Main.immediate) {
+            val output = player?.takeIf { it.isPlaying } ?: return@withContext false
+            output.pause()
+            local.reportPlayback(output.currentPosition.toLong(), false)
+            true
+        }
+
+    suspend fun resumeAfterOutputRestored(auto: Boolean) =
+        withContext(Dispatchers.Main.immediate) {
+            val sameSession = systemPausedForLoss && systemPausedGen == generation
+            systemPausedForLoss = false
+            // FIX-15: Never start music that was paused by the user or not actively playing before loss.
+            if (!running || userPaused || !sameSession || graph.director.state.value.outputLost) return@withContext
+            player?.let { runCatching { it.start() } }
         }
 
     suspend fun resume() =
         withContext(Dispatchers.Main.immediate) {
-            if (running && !graph.director.state.value.outputLost)player?.let { runCatching { it.start() } }
+            if (running && !userPaused && !graph.director.state.value.outputLost) player?.let { runCatching { it.start() } }
         }
 
-    fun volume(gain: Float) {
-        val v = gain.coerceIn(0f, 1f)
-        player?.setVolume(v, v)
-    }
+    fun volume(gain: Float) = gain.coerceIn(0f, 1f).let { v -> player?.setVolume(v, v) }
 }

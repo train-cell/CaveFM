@@ -1,6 +1,5 @@
 package com.cavefm.radio
 
-import com.cavefm.audio.dsp.WavCodec
 import com.cavefm.audio.playback.AudioPlayer
 import com.cavefm.core.TimeProvider
 import com.cavefm.data.db.BroadcastLogDao
@@ -21,12 +20,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.util.UUID
 
-/** An attempt owns exactly one render and at most one play. Its ID fences late results.
- * Commands and completion transitions share the director's lock. IO never holds it.
- */
+/** An attempt owns exactly one render and at most one play. Its ID fences late results. */
 internal class BreakDelivery(
     private val lock: Any,
     private val state: MutableStateFlow<DirectorState>,
@@ -40,14 +36,20 @@ internal class BreakDelivery(
     private val clock: TimeProvider,
     private val telemetry: TelemetrySink?,
     private val transaction: suspend (suspend () -> Unit) -> Unit,
+    private val voiceGainFor: () -> Float = { 1f },
+    private val sourceTypeProvider: () -> MusicSourceType = { MusicSourceType.SPOTIFY },
     private val onAired: (ArmedBreak, Long) -> Unit,
 ) {
     private val trace = AttemptTrace(clock, telemetry)
     private var render: Job? = null
     private var playback: Job? = null
     private var activeId: String? = null
+    private var activeShoutout: ShoutoutItem? = null
     private var automatic = false
     private var committing = false
+    private var fallbackPrepared = false
+    private var fallbackAired = false
+    private var activeAllowsMetadata = true
     val busy get() = activeId != null || committing
 
     fun cancel(
@@ -62,19 +64,44 @@ internal class BreakDelivery(
         finish(reason)
     }
 
+    private fun emitDecision(
+        id: String,
+        seg: String?,
+        outcome: String,
+        reason: String,
+        dl: Long? = null,
+        rdy: Long? = null,
+    ) = BreakCommitter.emitDecision(telemetry, clock.epochMillis(), sourceTypeProvider(), state.value, id, seg, outcome, reason, dl, rdy)
+
     private fun finish(
         reason: String? = null,
         quote: String? = null,
     ) {
+        val bid = activeId
+        val wasAuto = automatic
+        val seg = state.value.speaking?.segmentType ?: state.value.armed?.segmentType
         trace.finish(reason)
         activeId = null
+        activeShoutout = null
         render = null
         playback = null
         if (reason != null) telemetry?.recordFailure(reason)
+        if (fallbackPrepared && !fallbackAired && reason != null) telemetry?.recordOfflineFallbackCancelled(reason)
+        fallbackPrepared = false
+        fallbackAired = false
+        if (bid != null) {
+            val outcome =
+                if (reason == null) {
+                    "aired"
+                } else if (wasAuto) {
+                    "cancelled"
+                } else {
+                    "failed"
+                }
+            emitDecision(bid, seg?.name, outcome, reason ?: "aired")
+        }
         state.update {
-            if (it.phase ==
-                DirectorPhase.STOPPED
-            ) {
+            if (it.phase == DirectorPhase.STOPPED) {
                 it
             } else {
                 it.copy(
@@ -96,81 +123,89 @@ internal class BreakDelivery(
         dj: DjPersona,
         message: ShoutoutItem?,
         immediate: Boolean,
+        allowsAiMetadata: Boolean = settings.allowSourceMetadataToAi,
+        privacyRecheck: () -> Boolean = { allowsAiMetadata },
     ) {
         if (busy || state.value.muted || state.value.outputLost) return
         val id = "brk_" + UUID.randomUUID().toString().take(12)
         automatic = !immediate
         activeId = id
+        activeShoutout = message
+        activeAllowsMetadata = allowsAiMetadata
+        fallbackPrepared = false
+        fallbackAired = false
         trace.begin(id, automatic, decision.segment, track)
+        emitDecision(id, decision.segment.name, "planned", "started", trace.currentDeadlineMs())
         state.update { it.copy(phase = DirectorPhase.PRE_GENERATING, lastFailure = null) }
         render =
             scope.launch {
-                val started = clock.epochMillis()
-                var cause: String? = null
-                val result =
-                    try {
-                        BroadcastHistoryHelper.produceLive(
-                            decision,
-                            dj,
-                            track,
-                            next,
-                            message?.let { it.sender + ": " + it.message },
-                            settings,
-                            log,
-                            context,
-                            breaks,
-                            id,
-                        )
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        currentCoroutineContext().ensureActive()
-                        cause = failureReason(e)
-                        val fallback =
-                            try {
-                                fallbacks.random()
-                            } catch (
-                                cancel: CancellationException,
-                            ) {
-                                throw cancel
-                            } catch (_: Exception) {
-                                null
-                            }
-                        fallback?.let { it to null }
-                    }
+                val started = clock.monotonicMillis()
+                val (result, cause) =
+                    BreakCommitter.produceOrFallback(
+                        decision,
+                        dj,
+                        track,
+                        next,
+                        message,
+                        settings,
+                        allowsAiMetadata,
+                        log,
+                        context,
+                        breaks,
+                        fallbacks,
+                        shoutouts,
+                        id,
+                        privacyRecheck,
+                    )
                 currentCoroutineContext().ensureActive()
                 synchronized(lock) {
                     if (activeId != id) return@launch
+                    if (allowsAiMetadata && !privacyRecheck()) {
+                        finish("privacy_revoked")
+                        return@launch
+                    }
                     if (result == null) {
-                        if (automatic) telemetry?.recordPregenMissedDeadline()
+                        if (automatic && trace.currentDeadlineMs() != null) telemetry?.recordPregenMissedDeadline()
                         cause?.let { telemetry?.recordFailure(it) }
                         finish("no_asset")
                         return@launch
                     }
                     val (artifact, headline) = result
-                    val fallback = artifact.segmentType == SegmentType.OFFLINE_FALLBACK
+                    val isFallback = artifact.segmentType == SegmentType.OFFLINE_FALLBACK
                     val delivered = message?.takeIf { artifact.segmentType == SegmentType.LISTENER_SHOUTOUT }
                     val armed =
                         BroadcastHistoryHelper
                             .toArmedBreak(artifact, track, delivered?.id, headline)
                             .copy(breakId = id, targetUri = delivered?.requestedTrackUri)
                     trace.armed(armed, cause)
-                    if (fallback) {
+                    fallbackPrepared = isFallback
+                    if (isFallback) {
                         telemetry?.recordOfflineFallback()
                         state.update { it.copy(offlineFallbacks = it.offlineFallbacks + 1) }
                     } else if (artifact.llmModel != "prebuilt") {
-                        telemetry?.recordTotalPregen(clock.epochMillis() - started)
+                        telemetry?.recordTotalPregen((clock.monotonicMillis() - started).coerceAtLeast(0L), automatic)
                     }
                     if (immediate) {
                         play(armed, track)
                     } else {
                         state.update { it.copy(phase = DirectorPhase.ARMED, armed = armed) }
-                        telemetry?.recordPregenHit()
+                        when (trace.armedOnTime()) {
+                            true -> telemetry?.recordPregenHit()
+                            false -> telemetry?.recordPregenMissedDeadline()
+                            null -> Unit
+                        }
+                        emitDecision(id, armed.segmentType.name, "armed", cause ?: "ready", trace.currentDeadlineMs(), clock.epochMillis())
                     }
                 }
             }
         render?.invokeOnCompletion { error ->
-            if (error != null)synchronized(lock) { if (activeId == id && playback == null)finish("cancelled") }
+            if (error != null) {
+                synchronized(lock) {
+                    if (activeId == id && playback == null) {
+                        finish(if (error.message == "privacy_revoked") "privacy_revoked" else "cancelled")
+                    }
+                }
+            }
         }
     }
 
@@ -179,20 +214,32 @@ internal class BreakDelivery(
         track: TrackInfo?,
     ) {
         if (activeId != cue.breakId || playback != null) return
+        val shoutoutSnapshot = activeShoutout
+        if (shoutoutSnapshot != null && !DirectorReducer.inWindow(shoutoutSnapshot, clock.epochMillis())) {
+            fail(cue, "window_expired")
+            return
+        }
         trace.playing()
         state.update { it.copy(phase = DirectorPhase.ON_AIR, armed = null, speaking = cue) }
         playback =
             scope.launch {
                 try {
-                    if (cue.shoutoutId != null && shoutouts.pending().none { it.id == cue.shoutoutId }) {
-                        fail(cue, "message_cancelled")
-                        return@launch
+                    if (cue.shoutoutId != null) {
+                        val liveItem = shoutouts.pending().firstOrNull { it.id == cue.shoutoutId }
+                        if (liveItem == null) {
+                            fail(cue, "message_cancelled")
+                            return@launch
+                        }
+                        if (!DirectorReducer.inWindow(liveItem, clock.epochMillis())) {
+                            fail(cue, "window_expired")
+                            return@launch
+                        }
                     }
-                    val wav = WavCodec.decode(File(cue.filePath).readBytes())
-                    val pcm = FloatArray(wav.samples.size) { wav.samples[it] / 32768f }
+                    val (pcm, sampleRate) = BreakCommitter.decodeAndGainPcm(cue.filePath, voiceGainFor())
                     currentCoroutineContext().ensureActive()
-                    val result = player.play(pcm, wav.sampleRate, requiresPause = cue.segmentType == SegmentType.PARODY_SKIT)
+                    val result = player.play(pcm, sampleRate, requiresPause = cue.segmentType == SegmentType.PARODY_SKIT)
                     if (!result.success || result.durationSec <= 0f) {
+                        cue.shoutoutId?.let { runCatching { shoutouts.recordFailure(it, "output_error") } }
                         fail(cue, "output_error")
                         return@launch
                     }
@@ -202,38 +249,27 @@ internal class BreakDelivery(
                         committing = true
                     }
                     withContext(NonCancellable) {
-                        val quality =
-                            if (wav.sampleRate >=
-                                8000
-                            ) {
-                                com.cavefm.audio.dsp.ProgramMeter
-                                    .read(pcm, wav.sampleRate)
-                            } else {
-                                com.cavefm.audio.dsp
-                                    .ProgramQuality(null, null)
-                            }
-                        telemetry?.recordAudio(quality, result.underruns)
-                        transaction {
-                            log.insert(
-                                BroadcastHistoryHelper
-                                    .toLogEntity(
-                                        cue,
-                                        now,
-                                        track?.displayName,
-                                    ).copy(
-                                        breakId = cue.breakId,
-                                        peakDb = quality.peakDb,
-                                        lufs = quality.lufs,
-                                        underruns = result.underruns,
-                                    ),
-                            )
-                            cue.shoutoutId?.let { shoutouts.consume(it) }
-                            cue.newsTitle?.let { context.markHeadlineUsed(it) }
-                        }
+                        BreakCommitter.commitAired(
+                            cue,
+                            now,
+                            track?.takeIf { activeAllowsMetadata },
+                            pcm,
+                            sampleRate,
+                            result.underruns,
+                            telemetry,
+                            log,
+                            shoutouts,
+                            context,
+                            transaction,
+                        )
                         synchronized(lock) {
                             committing = false
                             onAired(cue, now)
                             telemetry?.recordBreakAired(cue.segmentType.name)
+                            if (cue.segmentType == SegmentType.OFFLINE_FALLBACK) {
+                                fallbackAired = true
+                                telemetry?.recordOfflineFallbackAired()
+                            }
                             finish(quote = cue.transcript)
                         }
                     }

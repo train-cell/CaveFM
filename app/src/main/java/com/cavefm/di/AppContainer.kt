@@ -1,27 +1,24 @@
 package com.cavefm.di
 
 import android.content.Context
-import com.cavefm.brain.GeminiRouter
 import com.cavefm.brain.KeyVerifyResult
 import com.cavefm.core.SecureStorage
 import com.cavefm.core.SystemTimeProvider
 import com.cavefm.core.TimeProvider
+import com.cavefm.data.db.BreakDecisionEntity
 import com.cavefm.data.db.BreakEvent
-import com.cavefm.domain.model.DeviceHealth
 import com.cavefm.domain.model.DirectorPhase
 import com.cavefm.domain.model.StationAlert
-import com.cavefm.service.StationCommand
-import com.cavefm.service.execute
 import com.cavefm.telemetry.DeviceHealthProbe
+import com.cavefm.telemetry.SourceReadiness
+import com.cavefm.telemetry.StationReadiness
 import com.cavefm.telemetry.TelemetryCollector
-import com.cavefm.telemetry.TelemetryPersistence
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -55,10 +52,60 @@ class AppContainer(
     val storage = StorageGraph(context, clock, secureStorage)
     val packs = com.cavefm.features.PackInstaller(storage)
     private val attempts = Channel<BreakEvent>(256)
-    val telemetry = TelemetryCollector { if (attempts.trySend(it).isFailure) storage.logger.w("Event buffer full") }
+    private val decisions = Channel<BreakDecisionEntity>(128)
+    private var telemetryRef: TelemetryCollector? = null
+    val telemetry =
+        TelemetryCollector(
+            onEvent = { ev ->
+                val t = telemetryRef
+                if (t != null) {
+                    EventPersistence.enqueueEvent(appScope, attempts, storage.db, storage.logger, t, clock, ev)
+                } else {
+                    attempts.trySend(ev)
+                }
+            },
+            onDecision = { dec ->
+                if (decisions.trySend(dec).isFailure) telemetryRef?.recordQueueDrop("decisions")
+            },
+        )
     val deviceProbe = DeviceHealthProbe(context, clock)
-    val ai = AiGraph(storage, http, clock, telemetry)
-    val radio = RadioGraph(context, storage, ai, http, clock, appScope, telemetry)
+    val ai =
+        AiGraph(storage, http, clock, telemetry) {
+            AlertsWiring.bedDuckDb(storage.settingsRepo.settings.value, deviceProbe.health.value.outputCategory)
+        }
+    val radio =
+        RadioGraph(
+            context,
+            storage,
+            ai,
+            http,
+            clock,
+            appScope,
+            telemetry,
+            voiceGainFor = {
+                AlertsWiring.voiceGainLinear(storage.settingsRepo.settings.value, deviceProbe.health.value.outputCategory)
+            },
+        )
+
+    fun currentReadiness(): StationReadiness {
+        val st = radio.director.state.value
+        val s = storage.settingsRepo.settings.value
+        return SourceReadiness.evaluate(
+            phase = st.phase,
+            sourceType = radio.musicSource.type,
+            problem = radio.transport.problemState.value,
+            currentTrackPlaying = st.currentTrack?.isPlaying == true,
+            outputLost = st.outputLost,
+            lastSuccessEpochMs = radio.transport.lastSuccess(),
+            nowMs = clock.epochMillis(),
+            spotifyConnected = radio.spotifyAuth.connected.value,
+            spotifyReauthRequired = radio.spotifyAuth.reauthRequired.value,
+            localFolderReady = radio.localFolderSource.treeUri().isNotBlank() && !radio.localFolderSource.permissionRevoked,
+            mediaSessionPermitted = radio.mediaSessionSensor.isActive,
+            icyUrlValid = s.icyStreamUrl.trim().startsWith("https://"),
+        )
+    }
+
     val webhook =
         com.cavefm.telemetry.OutboundHealthWebhook(
             http = http,
@@ -66,6 +113,7 @@ class AppContainer(
             redactor = storage.redactor,
             urlProvider = { storage.secureStorage.webhookUrl },
             tokenProvider = { storage.secureStorage.webhookBearerToken },
+            readinessProvider = ::currentReadiness,
         )
     val lanMetricsServer =
         com.cavefm.telemetry.LanMetricsServer(
@@ -79,6 +127,9 @@ class AppContainer(
                     telemetry.snapshot.value,
                     storage.settingsRepo.settings.value,
                     storage.redactor,
+                    currentReadiness(),
+                    _activeAlerts.value,
+                    timestampMs = clock.epochMillis(),
                 )
             },
         )
@@ -96,51 +147,18 @@ class AppContainer(
                     albumArtUrl = st.currentTrack?.albumArtUrl,
                     mode = st.phase.name,
                     djs = roster,
+                    guestEnabled = settingsRepo.settings.value.guestDedicationsEnabled,
                 )
             },
-            commandHandler = { action, payload ->
-                when (action) {
-                    "shoutout" -> {
-                        val msg = payload.take(240).trim()
-                        if (msg.isNotBlank()) {
-                            appScope.launch {
-                                radio.shoutoutSource.insert(
-                                    com.cavefm.domain.model.ShoutoutItem(
-                                        sender = "Couch Remote",
-                                        message = msg,
-                                        createdAtEpochMs = clock.epochMillis(),
-                                    ),
-                                )
-                            }
-                            true
-                        } else {
-                            false
-                        }
-                    }
-                    "command" -> {
-                        val cmd =
-                            when (payload) {
-                                "FORCE_BREAK" -> StationCommand.FORCE_BREAK
-                                "STINGER" -> StationCommand.DROP_STINGER
-                                "SKIT" -> StationCommand.SKIT
-                                else -> null
-                            }
-                        if (cmd != null)radio.director.execute(cmd)
-                        cmd != null
-                    }
-                    "dj" -> {
-                        val valid = payload.isEmpty() || payload in roster
-                        if (valid)radio.director.execute(StationCommand.BROADCASTER, payload.ifEmpty { null })
-                        valid
-                    }
-                    else -> false
-                }
-            },
+            commandHandler = RemoteWiring.commandHandler(radio, storage, db, clock) { roster },
+            shoutoutStatusProvider = { id -> RemoteWiring.shoutoutStatus(radio, db, clock, id) },
+            guestSubmitHandler = RemoteWiring.guestSubmitHandler(db, clock) { settingsRepo.settings.value.guestDedicationsEnabled },
+            guestStatusProvider = { tok -> RemoteWiring.guestStatusJson(db, radio, clock, tok) },
+            onGuestRevoked = { tok -> appScope.launch(Dispatchers.IO) { runCatching { db.guestDedicationDao().revokeForToken(tok) } } },
         )
 
     val bridges = LanBridges(context, storage, lanMetricsServer, couchRemoteServer)
 
-    // Preserved delegating accessors for seamless caller compatibility
     val secureStorage get() = storage.secureStorage
     val redactor get() = storage.redactor
     val logger get() = storage.logger
@@ -165,20 +183,37 @@ class AppContainer(
     private val _activeAlerts = MutableStateFlow<List<StationAlert>>(emptyList())
     val activeAlerts: StateFlow<List<StationAlert>> = _activeAlerts.asStateFlow()
 
+    @Volatile private var autoResumeEligible = false
+
     fun dozeExempt() = context.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
 
     fun recordBluetoothDisconnected() {
         player.blockOutput(true)
         btDisconnectedAlert = true
-        refreshActiveAlerts(deviceProbe.health.value)
+        // FIX-15: Auto-resume ONLY when the same session was actively playing (never if user paused!).
+        autoResumeEligible =
+            radio.director.state.value.currentTrack
+                ?.isPlaying == true &&
+            !radio.transport.isUserPaused
+        AlertsWiring.refresh(deviceProbe.health.value, btDisconnectedAlert, deviceProbe, spotifyAuth, router, _activeAlerts)
     }
 
-    fun confirmOutput() {
+    fun clearOutputResume() {
+        autoResumeEligible = false
+    }
+
+    fun confirmOutput() = confirmOutput(auto = false)
+
+    private fun confirmOutput(auto: Boolean) {
+        val shouldResumeMusic = !auto || autoResumeEligible
         btDisconnectedAlert = false
+        autoResumeEligible = false
         player.blockOutput(false)
         director.setOutputLost(false)
-        appScope.launch { radio.transport.resume() }
-        refreshActiveAlerts(deviceProbe.health.value)
+        if (shouldResumeMusic) {
+            appScope.launch { radio.transport.resumeAfterOutputRestored(auto = auto) }
+        }
+        AlertsWiring.refresh(deviceProbe.health.value, btDisconnectedAlert, deviceProbe, spotifyAuth, router, _activeAlerts)
     }
 
     fun syncRedactorSecrets() = storage.syncRedactorSecrets()
@@ -195,93 +230,61 @@ class AppContainer(
     }
 
     init {
+        telemetryRef = telemetry
         syncRedactorSecrets()
         appScope.launch(Dispatchers.IO) { bridges.monitor() }
         appScope.launch { personaRepo.observePersonas().collect { people -> roster = people.filter { it.enabled }.map { it.name } } }
+        // FIX-02 & NEW-16: React immediately to privacy revocation and strict offline activation.
+        appScope.launch {
+            var prevAllow = settingsRepo.settings.value.allowSourceMetadataToAi
+            var prevOffline = settingsRepo.settings.value.offlineStrict
+            settingsRepo.settings.collect { s ->
+                if (prevAllow && !s.allowSourceMetadataToAi) director.onPrivacyRevoked()
+                if (!prevOffline && s.offlineStrict) {
+                    director.cancelForOffline()
+                    radio.transport.stopIfNetworkSource()
+                    lanMetricsServer.stop()
+                    couchRemoteServer.stop()
+                }
+                prevAllow = s.allowSourceMetadataToAi
+                prevOffline = s.offlineStrict
+            }
+        }
         appScope.launch(Dispatchers.IO) {
             for (row in storage.requests) {
                 try {
                     db.ledger().request(row)
-                } catch (
-                    e: CancellationException,
-                ) {
-                    throw e
-                } catch (_: Exception) {
-                    logger.w("Request persistence failed")
-                }
-            }
-        }
-        appScope.launch(Dispatchers.IO) {
-            for (event in attempts) {
-                try {
-                    logger.trace(event.breakId, event.status, event.reason)
-                    db.ledger().write(event)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    logger.w("Cannot persist station event")
+                    logger.w("Request persistence failed")
+                    telemetry.recordQueueDrop("requests_write")
                 }
             }
         }
+        EventPersistence.start(appScope, attempts, decisions, db, logger, telemetry, clock)
         appScope.launch {
-            director.state.collect { state ->
-                priorityGate.setLiveActive(state.phase == DirectorPhase.ON_AIR)
-            }
+            director.state.collect { state -> priorityGate.setLiveActive(state.phase == DirectorPhase.ON_AIR) }
         }
         appScope.launch {
             runCatching { personaRepo.seedDefaultsIfEmpty() }.onFailure { if (it is CancellationException) throw it }
         }
         appScope.launch {
-            if (secureStorage.geminiApiKeys().isNotEmpty()) runCatching { verifyGeminiKeys() }
-        }
-        appScope.launch {
-            var lastPersistMs = 0L
-            while (true) {
-                deviceProbe.poll()
-                val health = deviceProbe.health.value
-                telemetry.updateDevice(health)
-                val metrics = router.metrics()
-                telemetry.updateKeyMetrics(metrics)
-                ai.persistRouterState()
-                if (btDisconnectedAlert && health.btSpeakerName != null) {
-                    confirmOutput()
-                    director.setOutputLost(false)
-                }
-                refreshActiveAlerts(health)
-                val settings = settingsRepo.settings.value
-                if (settings.webhookEnabled) {
-                    runCatching { webhook.tick(true, telemetry.snapshot.value, settings, _activeAlerts.value) }
-                }
-                val now = clock.epochMillis()
-                if (now - lastPersistMs >= TELEMETRY_PERSIST_MS) {
-                    lastPersistMs = now
-                    TelemetryPersistence.persist(db, now, health, telemetry.snapshot.value.totalPregen.p95, metrics)
-                }
-                delay(DEVICE_POLL_MS)
+            if (!settingsRepo.settings.value.offlineStrict && secureStorage.geminiApiKeys().isNotEmpty()) {
+                runCatching { verifyGeminiKeys() }
             }
         }
-    }
-
-    private fun refreshActiveAlerts(health: DeviceHealth) {
-        val alerts =
-            buildList {
-                if (health.batteryTempC >= 45.0f) {
-                    add(StationAlert.ThermalCritical(health.batteryTempC))
-                } else if (deviceProbe.isThermalActive()) {
-                    add(StationAlert.ThermalWarning(health.batteryTempC))
-                }
-                if (deviceProbe.isDiskLowActive()) add(StationAlert.DiskLow(health.diskFreeMb))
-                if (btDisconnectedAlert) add(StationAlert.BluetoothDisconnected)
-                if (spotifyAuth.reauthRequired.value) add(StationAlert.SpotifyReauthRequired)
-                router.alerts.filterIsInstance<GeminiRouter.StationAlertEvent.KeyInvalid>().forEach {
-                    add(StationAlert.KeyInvalid(it.keyId))
-                }
-            }
-        _activeAlerts.value = alerts
+        AppPollLoop.start(
+            container = this,
+            isBtAlert = { btDisconnectedAlert },
+            onAutoConfirmOutput = { confirmOutput(auto = true) },
+            onRefreshAlerts = {
+                AlertsWiring.refresh(deviceProbe.health.value, btDisconnectedAlert, deviceProbe, spotifyAuth, router, _activeAlerts)
+            },
+        )
     }
 
     companion object {
         const val DEVICE_POLL_MS = 30_000L
-        private const val TELEMETRY_PERSIST_MS = 15 * 60 * 1000L
     }
 }

@@ -86,4 +86,84 @@ object MetadataPrivacyGate {
         val allowed = forAi(track, capabilities) ?: return ""
         return allowed.displayName
     }
+
+    /** FIX-02: most restrictive of station setting and active music source capability. */
+    fun effectiveAllows(
+        settingsAllows: Boolean,
+        capabilities: SourceCapabilities,
+    ): Boolean = settingsAllows && capabilities.allowsAiMetadata
+
+    /**
+     * FIX-02: the shoutout text that reaches LLM/TTS. With metadata sharing off,
+     * automatic dedications use a neutral message — no title, artist, sender or
+     * history may leak. Explicit listener text stays separate from automatic fields.
+     */
+    fun shoutoutForAi(
+        sender: String?,
+        message: String?,
+        allows: Boolean,
+        isAutoDedication: Boolean = false,
+        allowAiProvider: Boolean = true,
+    ): String? {
+        if (!allowAiProvider) return null
+        if (sender.isNullOrBlank() && message.isNullOrBlank()) return null
+        val isAuto =
+            isAutoDedication ||
+                (message?.startsWith("Next up by request:") == true) ||
+                (sender == "Listener Dedication" && message.isNullOrBlank())
+        if (isAuto) {
+            if (!allows) return NEUTRAL_DEDICATION
+            val body = message?.takeIf { it.isNotBlank() } ?: return NEUTRAL_DEDICATION
+            return listOfNotNull(sender?.takeIf { it.isNotBlank() }, body).joinToString(": ")
+        }
+        if (message.isNullOrBlank()) return null
+        return listOfNotNull(sender?.takeIf { it.isNotBlank() }, message).joinToString(": ")
+    }
+
+    fun shoutoutForAi(
+        item: com.cavefm.domain.model.ShoutoutItem?,
+        allows: Boolean,
+    ): String? {
+        if (item == null) return null
+        val isAuto = item.isAutoDedication || item.message.startsWith("Next up by request:")
+        return shoutoutForAi(
+            sender = item.sender,
+            message = item.message,
+            allows = allows,
+            isAutoDedication = isAuto,
+            allowAiProvider = item.allowAiProvider,
+        )
+    }
+
+    /**
+     * FIX-02: Scrubs EVERY derived field at the provider boundary whenever
+     * metadata sharing is off (prev/next track, recent transcripts, motifs,
+     * behavior hints, notes, and automatic dedication titles).
+     */
+    fun sanitizeContext(
+        ctx: com.cavefm.brain.BroadcastContext,
+        allows: Boolean,
+        shoutout: com.cavefm.domain.model.ShoutoutItem? = null,
+    ): com.cavefm.brain.BroadcastContext {
+        val safeShoutout =
+            if (shoutout != null) {
+                shoutoutForAi(shoutout, allows)
+            } else if (!allows && ctx.shoutout?.contains("Next up by request:") == true) {
+                NEUTRAL_DEDICATION
+            } else {
+                ctx.shoutout
+            }
+        if (allows) return ctx.copy(shoutout = safeShoutout)
+        return ctx.copy(
+            prevTrack = null,
+            nextTrack = null,
+            shoutout = safeShoutout,
+            avoidHistory = emptyList(),
+            avoidMotifs = emptyList(),
+            behaviorHint = null,
+            handoverNote = null,
+        )
+    }
+
+    const val NEUTRAL_DEDICATION = "A listener dedication is queued for the next track."
 }

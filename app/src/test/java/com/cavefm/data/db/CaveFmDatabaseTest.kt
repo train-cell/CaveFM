@@ -31,7 +31,7 @@ class CaveFmDatabaseTest {
     private fun fileDb(name: String): CaveFmDatabase =
         Room
             .databaseBuilder(context(), CaveFmDatabase::class.java, name)
-            .addMigrations(CaveFmDatabase.UPGRADE_1_2)
+            .addMigrations(CaveFmDatabase.UPGRADE_1_2, CaveFmDatabase.UPGRADE_2_3)
             .setJournalMode(androidx.room.RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
             .allowMainThreadQueries()
             .build()
@@ -213,5 +213,85 @@ class CaveFmDatabaseTest {
             dao.insert(UsedHeadlineEntity("hash-1", "Headline A", 2000L))
             assertEquals(1, dao.count())
             db.close()
+        }
+
+    @Test
+    fun upgradeFromV2ToV3PreservesRowsAndEnablesNewTables() =
+        runTest {
+            val name = "upgrade_v2_v3.db"
+            context().deleteDatabase(name)
+            val schema = java.io.File("schemas/com.cavefm.data.db.CaveFmDatabase/2.json")
+            val tables =
+                org.json
+                    .JSONObject(schema.readText())
+                    .getJSONObject("database")
+                    .getJSONArray("entities")
+            context().openOrCreateDatabase(name, 0, null).use { sql ->
+                repeat(tables.length()) {
+                    val table = tables.getJSONObject(it)
+                    sql.execSQL(table.getString("createSql").replace("\${TABLE_NAME}", table.getString("tableName")))
+                }
+                sql.execSQL("INSERT INTO shoutout_queue VALUES (12, 1000, 'Maria', 'V2 Message', NULL, 0, NULL, 1, NULL, NULL)")
+                sql.version = 2
+            }
+            val db = fileDb(name)
+            try {
+                val pending = db.shoutoutDao().observePending().first()
+                assertEquals(1, pending.size)
+                assertEquals("V2 Message", pending.single().message)
+                assertEquals(false, pending.single().autoDedication)
+                assertEquals(true, pending.single().allowAiProvider)
+
+                db.listeningHistoryDao().insert(
+                    ListeningHistoryEntity(
+                        trackId = "t1",
+                        title = "Song",
+                        artist = "Band",
+                        sourceType = "LOCAL_FOLDER",
+                        playedAtEpochMs = 5000L,
+                    ),
+                )
+                assertEquals(
+                    1,
+                    db
+                        .listeningHistoryDao()
+                        .observeAll()
+                        .first()
+                        .size,
+                )
+
+                db.guestDedicationDao().insert(
+                    GuestDedicationEntity(
+                        guestToken = "gt1",
+                        requestId = "r1",
+                        sender = "Alex",
+                        message = "Hi!",
+                        createdAtEpochMs = 5000L,
+                        expiresEpochMs = 9000L,
+                    ),
+                )
+                assertEquals(
+                    1,
+                    db
+                        .guestDedicationDao()
+                        .observeAll()
+                        .first()
+                        .size,
+                )
+
+                db.breakDecisionDao().upsert(
+                    BreakDecisionEntity("d1", null, 5000L, "SPOTIFY", "ok", "MONITORING", null, "rejected", "quiet"),
+                )
+                assertEquals(
+                    1,
+                    db
+                        .breakDecisionDao()
+                        .recent(10)
+                        .first()
+                        .size,
+                )
+            } finally {
+                db.close()
+            }
         }
 }

@@ -45,6 +45,13 @@ data class AudioSettings(
     val cacheMaxAgeHours: Int = 12,
 )
 
+@Serializable
+data class FavoriteSource(
+    val name: String,
+    val type: String,
+    val uri: String = "",
+)
+
 /**
  * Immutable station configuration. Contains zero secrets — safe to export to
  * JSON for community sharing and diagnostics.
@@ -92,7 +99,7 @@ data class StationSettings(
     val autoStartOnBoot: Boolean = false,
     val onboardingCompleted: Boolean = false,
     val musicSource: String = "SPOTIFY",
-    val allowSourceMetadataToAi: Boolean = true,
+    val allowSourceMetadataToAi: Boolean = false,
     val icyStreamUrl: String = "",
     val localLanAi: com.cavefm.brain.LocalLanAiConfig = com.cavefm.brain.LocalLanAiConfig(),
     val lanMetricsEnabled: Boolean = false,
@@ -115,6 +122,37 @@ data class StationSettings(
     val morningWakeupHour: Int = 8,
     val morningWakeupMinute: Int = 30,
     val freestyle: Boolean = true,
+    // NEW-01: Listener (default) vs Producer console per device.
+    val producerView: Boolean = false,
+    // NEW-03: hide personal content on the shared Kiosk screen.
+    val kioskPrivate: Boolean = false,
+    // NEW-04: up to three shortcuts per view.
+    val shortcutsListener: List<String> = emptyList(),
+    val shortcutsProducer: List<String> = emptyList(),
+    // NEW-10: optional local listening history, off by default.
+    val listeningHistoryEnabled: Boolean = false,
+    val historyRetentionDays: Int = 7,
+    // NEW-15: guest text dedications from the Couch Remote, off by default.
+    val guestDedicationsEnabled: Boolean = false,
+    // NEW-16: strict offline mode persists until disabled.
+    val offlineStrict: Boolean = false,
+    // NEW-17: ICY backup music from an approved local folder, off by default.
+    val icyFallbackEnabled: Boolean = false,
+    // NEW-06: saved source shortcuts (names stay local, never exported).
+    val favoriteSources: List<FavoriteSource> = emptyList(),
+    // NEW-09: hide track titles on the lock screen / MediaSession.
+    val lockScreenHideTitles: Boolean = false,
+    // NEW-11: named weekly shows (temporary program on the active station).
+    val weeklyShows: List<com.cavefm.radio.WeeklyShow> = emptyList(),
+    // NEW-12: configurable recurring radio columns.
+    val columnConfigs: List<com.cavefm.radio.ColumnConfig> = emptyList(),
+    // NEW-18: per-output-category voice deviation in dB; unknown output uses base.
+    val voiceProfiles: Map<String, Float> = emptyMap(),
+    // NEW-18: per-output-category bed duck dB overrides where music ducking is supported.
+    val duckProfiles: Map<String, Float> = emptyMap(),
+    // NEW-19: optional user-configured unit cost for production preview.
+    val costPerCall: Float? = null,
+    val costUnit: String = "€",
 ) {
     init {
         require(edginess in 1..10) { "edginess must be 1..10" }

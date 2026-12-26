@@ -63,6 +63,15 @@ data class ShoutoutItem(
     val requestedTrackUri: String? = null,
     val createdAtEpochMs: Long = 0,
     val consumed: Boolean = false,
+    // NEW-14: optional air window [start, end) in station-zone epoch millis.
+    val windowStartMs: Long? = null,
+    val windowEndMs: Long? = null,
+    // FIX-02: distinguishes automatic track-dedication text from explicit listener text.
+    val isAutoDedication: Boolean = false,
+    // NEW-15: whether host/guest explicitly consented to send this text to external AI providers.
+    val allowAiProvider: Boolean = true,
+    // FIX-21: optional client correlation ID for idempotent remote retries.
+    val requestId: String? = null,
 ) {
     companion object {
         const val MAX_MESSAGE_CHARS = 240

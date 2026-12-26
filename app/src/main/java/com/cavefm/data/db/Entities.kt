@@ -73,6 +73,13 @@ data class ShoutoutEntity(
     val priority: Long? = null,
     val failure: String? = null,
     val recording: String? = null,
+    // NEW-14: optional air window in station-zone epoch millis; null = no window.
+    val windowStartMs: Long? = null,
+    val windowEndMs: Long? = null,
+    // FIX-02 / NEW-15 / FIX-21: auto-dedication marker, AI consent, and idempotency key.
+    val autoDedication: Boolean = false,
+    val allowAiProvider: Boolean = true,
+    val requestId: String? = null,
 )
 
 @Entity(tableName = "used_headlines")

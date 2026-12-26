@@ -52,33 +52,31 @@ import com.cavefm.ui.viewmodel.StationUiState
     StageHeader(settings, state, time)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val wide = maxWidth >= 580.dp
+        val compact = maxWidth < 340.dp
         val visual: @Composable (Modifier) -> Unit = { modifier ->
             StageVisual(
                 state,
                 level,
                 modifier.aspectRatio(
-                    if (wide) {
-                        1.75f
-                    } else {
-                        if (state.speaking != null ||
-                            state.outputLost
-                        ) {
-                            3.5f
-                        } else {
-                            360f / 184
-                        }
+                    when {
+                        wide -> 2.4f
+                        state.speaking != null || state.outputLost -> 3.5f
+                        compact -> 2.8f
+                        else -> 2.2f
                     },
                 ),
+                offlineStrict = settings.offlineStrict,
             ) {
                 onTint(it)
             }
         }
         val details: @Composable () -> Unit = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 StageTitle(state, settings)
-
-                if (track != null && !state.outputLost && state.speaking == null)ProgressRail(track, progress)
-                if (!state.outputLost && state.speaking == null) MusicControls(state, settings.musicSource, send = onMusic)
+                if (track != null && !state.outputLost && state.speaking == null) ProgressRail(track, progress)
+                if (!state.outputLost && state.speaking == null && (track != null || state.phase != DirectorPhase.STOPPED)) {
+                    MusicControls(state, settings.musicSource, send = onMusic)
+                }
                 state.speaking?.let { cue ->
                     Text("«" + cue.transcript + "»", maxLines = 4, overflow = TextOverflow.Ellipsis)
                     OutlinedButton(onClick = onSkip) { Text(stringResource(R.string.skip_break)) }
@@ -86,14 +84,17 @@ import com.cavefm.ui.viewmodel.StationUiState
                 NextCue(state, progress, settings, pendingShoutouts) { onRoute() }
             }
         }
-        if (wide) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                visual(Modifier.weight(.85f))
-                Column(Modifier.weight(1.15f)) { details() }
+        val hasVisual = track != null || state.speaking != null || state.outputLost
+        if (wide && hasVisual) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                visual(Modifier.weight(.75f))
+                Column(Modifier.weight(1.25f)) { details() }
             }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                visual(Modifier.fillMaxWidth())
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (hasVisual) {
+                    visual(Modifier.fillMaxWidth())
+                }
                 details()
             }
         }

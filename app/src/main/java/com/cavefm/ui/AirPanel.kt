@@ -23,4 +23,13 @@ fun StationUiState.remaining(progress: Long): Long? {
     return (track.durationMs - progress + 999L) / 1000L
 }
 
-fun StationUiState.canTrigger() = !outputLost && !muted && phase in setOf(DirectorPhase.MONITORING, DirectorPhase.ARMED)
+/** FIX-07: Reflects true Director eligibility — disabled in DEMO, Quiet, muted, outputLost, or STOPPED/ON_AIR. */
+fun StationUiState.canTrigger(
+    source: String = "SPOTIFY",
+    quiet: Boolean = false,
+): Boolean =
+    !outputLost &&
+        !muted &&
+        !quiet &&
+        source != "DEMO" &&
+        phase in setOf(DirectorPhase.MONITORING, DirectorPhase.ARMED)

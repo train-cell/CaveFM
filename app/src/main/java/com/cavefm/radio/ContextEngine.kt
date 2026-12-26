@@ -45,6 +45,8 @@ class ContextEngine(
     suspend fun weather(): String {
         weatherCache?.let { (at, v) -> if (clock.epochMillis() - at < CACHE_MS) return v }
         val s = settings
+        // NEW-16: strict offline mode makes no app calls at all.
+        if (s.offlineStrict) return weatherCache?.second ?: "${s.city} — άγνωστος καιρός (offline)"
         val url =
             "$weatherUrl?latitude=${s.lat}&longitude=${s.lon}" +
                 "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m"
@@ -90,6 +92,7 @@ class ContextEngine(
 
     suspend fun headlines(): List<String> {
         newsCache?.let { (at, v) -> if (clock.epochMillis() - at < CACHE_MS) return v }
+        if (settings.offlineStrict) return newsCache?.second.orEmpty()
         val fetched = withContext(Dispatchers.IO) { settings.rssFeeds.flatMap { fetchFeed(it) } }
         val fresh = fetched.filterNot { usedHeadlines.exists(hashOf(it)) }
         val result = fresh.take(3)

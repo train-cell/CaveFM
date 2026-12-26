@@ -19,7 +19,23 @@ object DirectorReducer {
     fun eligibleMessage(
         items: List<ShoutoutItem>,
         next: TrackInfo?,
-    ): ShoutoutItem? = items.firstOrNull { !it.consumed && matches(it.requestedTrackUri, next) }
+        // NEW-14: optional air window; null now = no clock available, window ignored.
+        nowMs: Long? = null,
+    ): ShoutoutItem? =
+        items.firstOrNull { !it.consumed && matches(it.requestedTrackUri, next) && inWindow(it, nowMs) }
+
+    /** NEW-14: [start, end) window check in station-zone epoch millis. */
+    fun inWindow(
+        item: ShoutoutItem,
+        nowMs: Long?,
+    ): Boolean {
+        if (nowMs == null) return true
+        val s = item.windowStartMs
+        val e = item.windowEndMs
+        if (s != null && nowMs < s) return false
+        if (e != null && nowMs >= e) return false
+        return true
+    }
 
     fun matches(
         uri: String?,
@@ -52,8 +68,16 @@ object DirectorReducer {
         track: TrackInfo?,
         config: FormatClockConfig,
         p95Ms: Long?,
+        // FIX-16: unknown-duration streams (ICY) use a time schedule with confirmed
+        // playback instead of the minimum-duration rule that excludes them forever.
+        unknownDurationPlayingForMs: Long? = null,
     ): Boolean {
-        if (track?.isPlaying != true || track.durationMs < config.minTrackDurationSec * 1000L) return false
+        if (track?.isPlaying != true) return false
+        if (track.durationMs <= 0L) {
+            return unknownDurationPlayingForMs != null &&
+                unknownDurationPlayingForMs >= UNKNOWN_DURATION_BREAK_MS
+        }
+        if (track.durationMs < config.minTrackDurationSec * 1000L) return false
         val budget =
             if (config.adaptiveDeadline && p95Ms != null) {
                 maxOf(25_000L, (p95Ms * 1.8).toLong()).coerceAtMost(track.durationMs)
@@ -62,4 +86,7 @@ object DirectorReducer {
             }
         return track.durationMs - track.progressMs <= budget
     }
+
+    /** FIX-16: confirmed-playback interval before an unknown-duration stream may break. */
+    const val UNKNOWN_DURATION_BREAK_MS = 5 * 60_000L
 }

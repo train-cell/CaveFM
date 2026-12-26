@@ -57,6 +57,11 @@ internal class AttemptTrace(
         reason?.let { sink?.recordFailure(it) }
     }
 
+    /** FIX-09: timeliness of the armed attempt from the same event; null deadline = unknown. */
+    fun armedOnTime(): Boolean? = event?.marginMs?.let { it >= 0L }
+
+    fun currentDeadlineMs(): Long? = deadline
+
     fun playing() {
         event?.let { publish(it.copy(status = "playing", playedMs = clock.epochMillis())) }
     }
@@ -66,7 +71,21 @@ internal class AttemptTrace(
         cause: String? = null,
     ) {
         val e = event ?: return
-        publish(e.copy(status = reason ?: "aired", endedMs = clock.epochMillis(), reason = cause ?: e.reason ?: reason))
+        val now = clock.epochMillis()
+        val finalMargin =
+            e.marginMs ?: if (reason != null && reason !in com.cavefm.telemetry.DeliveryMetrics.CANCELLED_STATUSES) {
+                deadline?.minus(now)
+            } else {
+                null
+            }
+        publish(
+            e.copy(
+                status = reason ?: "aired",
+                endedMs = now,
+                marginMs = finalMargin,
+                reason = cause ?: e.reason ?: reason,
+            ),
+        )
         event = null
     }
 
@@ -77,9 +96,10 @@ internal class AttemptTrace(
 }
 
 internal fun failureReason(e: Exception): String =
-    when (e) {
-        is AllProvidersExhaustedException -> "all_providers_exhausted"
-        is UnknownHostException -> "network_offline"
-        is SocketTimeoutException -> "provider_timeout"
+    when {
+        e.message == "provider_consent_required" -> "provider_consent_required"
+        e is AllProvidersExhaustedException -> "all_providers_exhausted"
+        e is UnknownHostException -> "network_offline"
+        e is SocketTimeoutException -> "provider_timeout"
         else -> "render_error"
     }

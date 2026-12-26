@@ -91,31 +91,46 @@ internal object BroadcastHistoryHelper {
         persona: com.cavefm.domain.model.DjPersona,
         track: com.cavefm.domain.model.TrackInfo?,
         nextTrack: com.cavefm.domain.model.TrackInfo?,
-        shoutoutText: String?,
+        shoutout: com.cavefm.domain.model.ShoutoutItem?,
         settings: com.cavefm.domain.model.StationSettings,
+        allowsAiMetadata: Boolean,
         logDao: BroadcastLogDao,
         context: ContextProvider,
         breaks: BreakFactory,
         breakId: String = "",
+        privacyRecheck: () -> Boolean = { allowsAiMetadata },
     ): Pair<BreakArtifact, String?> {
-        val history = recentAvoidHistory(logDao, settings.formatClock.antiRepetitionHistory, settings.timezone)
+        val allowedNow = allowsAiMetadata && privacyRecheck()
+        val history =
+            if (allowedNow) {
+                recentAvoidHistory(logDao, settings.formatClock.antiRepetitionHistory, settings.timezone)
+            } else {
+                emptyList()
+            }
+        val safeShoutout =
+            com.cavefm.music.MetadataPrivacyGate
+                .shoutoutForAi(shoutout, allowedNow)
         val ctx =
             context.snapshot(
                 decision.segment,
                 persona.name.lowercase(),
                 persona.name,
-                track?.displayName,
-                nextTrack?.displayName,
-                shoutoutText,
+                if (allowedNow) track?.displayName?.takeIf { it.isNotBlank() && it != " — " } else null,
+                if (allowedNow) nextTrack?.displayName?.takeIf { it.isNotBlank() && it != " — " } else null,
+                safeShoutout,
                 history,
             )
         val plan = decision.plan
         val enriched =
-            ctx.copy(
-                avoidMotifs = plan?.avoid.orEmpty(),
-                houseLore = settings.houseLore,
-                behaviorHint = plan?.hint,
-                handoverNote = plan?.note,
+            com.cavefm.music.MetadataPrivacyGate.sanitizeContext(
+                ctx.copy(
+                    avoidMotifs = if (allowedNow) plan?.avoid.orEmpty() else emptyList(),
+                    houseLore = settings.houseLore,
+                    behaviorHint = if (allowedNow) plan?.hint else null,
+                    handoverNote = if (allowedNow) plan?.note else null,
+                ),
+                allowedNow,
+                shoutout,
             )
         val directed =
             settings.copy(
@@ -130,6 +145,8 @@ internal object BroadcastHistoryHelper {
                 directed,
                 breakId,
                 plan?.secondVoice,
+                metadataAllowedAtStart = allowedNow,
+                privacyRecheck = privacyRecheck,
             ),
         ) to ctx.news
     }
