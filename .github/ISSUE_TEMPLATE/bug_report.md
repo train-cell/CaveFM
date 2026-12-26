@@ -8,7 +8,9 @@ labels: bug
 **Device & Android Version**
 - Device model (e.g., Pixel 8, Galaxy S22, Xiaomi 13):
 - Android version (e.g., Android 14 / 15 / 16):
-- Bluetooth audio output (speaker/headphones):
+- Music source (`Demo` / `Local Folder` / `Spotify` / `MediaSession` / `ICY Stream`):
+- Audio output (`Phone Speaker` / `Headphones` / `Bluetooth`):
+- Strict Offline Mode (`ON` / `OFF`):
 
 **Describe the bug**
 A clear description of what happened.
@@ -18,8 +20,8 @@ A clear description of what happened.
 2. Tap '...'
 3. Observe '...'
 
-**Redacted Debug Logs (from Logs -> Debug Logs -> Share Logs)**
-> Please double-check that no personal credentials or tokens appear before pasting.
+**Redacted Timeline / Debug Logs (from Logs -> Why didn't the DJ speak? / Share Logs)**
+> Please double-check that no personal credentials, URLs, or tokens appear before pasting.
 ```text
-Paste redacted logs here
+Paste redacted logs or symbolic replay output here
 ```

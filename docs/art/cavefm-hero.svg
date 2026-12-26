@@ -1,0 +1,562 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900">
+  <defs>
+    <!-- Deep nocturnal cavern backdrop -->
+    <radialGradient id="bgCave" cx="50%" cy="46%" r="64%">
+      <stop offset="0%" stop-color="#1C3952"/>
+      <stop offset="30%" stop-color="#112436"/>
+      <stop offset="68%" stop-color="#09121C"/>
+      <stop offset="100%" stop-color="#04080D"/>
+    </radialGradient>
+
+    <!-- Distant moonlit cave crevice sky -->
+    <linearGradient id="creviceSky" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#2D5A80" stop-opacity="0.90"/>
+      <stop offset="48%" stop-color="#17334C" stop-opacity="0.65"/>
+      <stop offset="100%" stop-color="#09121C" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Volumetric light shaft from upper cave opening -->
+    <linearGradient id="moonBeam" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#7CE8FF" stop-opacity="0.20"/>
+      <stop offset="46%" stop-color="#7CE8FF" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#7CE8FF" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Warm amber glow cast from the radio dial & vacuum tubes -->
+    <radialGradient id="amberHalo" cx="50%" cy="53%" r="36%">
+      <stop offset="0%" stop-color="#F5B841" stop-opacity="0.46"/>
+      <stop offset="28%" stop-color="#E58B2B" stop-opacity="0.20"/>
+      <stop offset="62%" stop-color="#7CE8FF" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#080D14" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Cool cyan RF & OLED ambient glow -->
+    <radialGradient id="cyanHalo" cx="56%" cy="44%" r="32%">
+      <stop offset="0%" stop-color="#7CE8FF" stop-opacity="0.30"/>
+      <stop offset="45%" stop-color="#38BDF8" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#080D14" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Crimson ON AIR LED glow -->
+    <radialGradient id="crimsonLed" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFA3B5" stop-opacity="1"/>
+      <stop offset="38%" stop-color="#FF4769" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#FF4769" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Rock layers -->
+    <linearGradient id="farRock" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#14283B"/>
+      <stop offset="55%" stop-color="#0D1A28"/>
+      <stop offset="100%" stop-color="#070D14"/>
+    </linearGradient>
+
+    <linearGradient id="midRock" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0F1D2C"/>
+      <stop offset="60%" stop-color="#09121C"/>
+      <stop offset="100%" stop-color="#050910"/>
+    </linearGradient>
+
+    <linearGradient id="frontRock" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0A121B"/>
+      <stop offset="100%" stop-color="#03060A"/>
+    </linearGradient>
+
+    <!-- Central natural stone pedestal -->
+    <linearGradient id="pedestalGrad" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#223D54"/>
+      <stop offset="18%" stop-color="#152738"/>
+      <stop offset="58%" stop-color="#0C1723"/>
+      <stop offset="100%" stop-color="#060B11"/>
+    </linearGradient>
+
+    <!-- Wet cavern floor reflection -->
+    <linearGradient id="floorGrad" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#0B1520"/>
+      <stop offset="48%" stop-color="#08111B"/>
+      <stop offset="100%" stop-color="#03060A"/>
+    </linearGradient>
+
+    <!-- Radio brushed metal chassis -->
+    <linearGradient id="chassisBody" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#2E4052"/>
+      <stop offset="12%" stop-color="#1D2937"/>
+      <stop offset="85%" stop-color="#111822"/>
+      <stop offset="100%" stop-color="#0B1018"/>
+    </linearGradient>
+
+    <linearGradient id="chassisFace" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#16212E"/>
+      <stop offset="100%" stop-color="#0C131C"/>
+    </linearGradient>
+
+    <linearGradient id="amberDial" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#301C07"/>
+      <stop offset="16%" stop-color="#70420E"/>
+      <stop offset="50%" stop-color="#B06816"/>
+      <stop offset="84%" stop-color="#70420E"/>
+      <stop offset="100%" stop-color="#301C07"/>
+    </linearGradient>
+
+    <linearGradient id="oledScreen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#091C2A"/>
+      <stop offset="100%" stop-color="#040D15"/>
+    </linearGradient>
+
+    <linearGradient id="tubeGlass" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#7CE8FF" stop-opacity="0.30"/>
+      <stop offset="35%" stop-color="#FFFFFF" stop-opacity="0.18"/>
+      <stop offset="65%" stop-color="#F5B841" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#1E293B" stop-opacity="0.45"/>
+    </linearGradient>
+
+    <radialGradient id="tubeFilament" cx="50%" cy="55%" r="50%">
+      <stop offset="0%" stop-color="#FFF7D6"/>
+      <stop offset="42%" stop-color="#F5B841"/>
+      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="knobMetal" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4B6075"/>
+      <stop offset="50%" stop-color="#1F2B38"/>
+      <stop offset="100%" stop-color="#0E151E"/>
+    </linearGradient>
+
+    <!-- Soft bloom filters -->
+    <filter id="glowSoft" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="8" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="glowTight" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="3.2" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="blurMist" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="24"/>
+    </filter>
+
+    <!-- Speaker grille & OLED clips -->
+    <clipPath id="grilleClip">
+      <rect x="598" y="446" width="150" height="106" rx="9"/>
+    </clipPath>
+    <clipPath id="oledClip">
+      <rect x="768" y="514" width="234" height="72" rx="8"/>
+    </clipPath>
+    <clipPath id="frameClip">
+      <rect x="0" y="0" width="1600" height="900"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#frameClip)">
+  <!-- 1. Base cavern depth -->
+  <rect width="1600" height="900" fill="url(#bgCave)"/>
+
+  <!-- 2. Upper distant cave crevice & nocturnal moonlight shaft -->
+  <path d="M 640 0 Q 675 78 728 128 Q 800 175 872 128 Q 925 78 960 0 Z" fill="url(#creviceSky)"/>
+  <polygon points="680,0 920,0 1100,660 500,660" fill="url(#moonBeam)"/>
+
+  <circle cx="806.7" cy="66.3" r="1.2" fill="#D9F4FF" opacity="0.79"/>
+  <circle cx="728.0" cy="39.3" r="1.7" fill="#D9F4FF" opacity="0.46"/>
+  <circle cx="752.1" cy="21.5" r="1.0" fill="#D9F4FF" opacity="0.35"/>
+  <circle cx="712.7" cy="39.1" r="1.3" fill="#D9F4FF" opacity="0.47"/>
+  <circle cx="736.8" cy="63.1" r="1.4" fill="#D9F4FF" opacity="0.55"/>
+  <circle cx="845.9" cy="109.3" r="1.7" fill="#D9F4FF" opacity="0.43"/>
+  <circle cx="853.6" cy="53.1" r="0.9" fill="#D9F4FF" opacity="0.30"/>
+  <circle cx="835.7" cy="64.5" r="1.6" fill="#D9F4FF" opacity="0.62"/>
+  <circle cx="872.3" cy="102.4" r="1.1" fill="#D9F4FF" opacity="0.72"/>
+  <circle cx="827.4" cy="28.6" r="1.2" fill="#D9F4FF" opacity="0.63"/>
+  <circle cx="823.0" cy="23.7" r="0.8" fill="#D9F4FF" opacity="0.74"/>
+  <circle cx="837.2" cy="106.9" r="1.8" fill="#D9F4FF" opacity="0.62"/>
+  <circle cx="827.8" cy="105.3" r="1.0" fill="#D9F4FF" opacity="0.79"/>
+  <circle cx="820.9" cy="93.0" r="1.1" fill="#D9F4FF" opacity="0.37"/>
+  <circle cx="807.6" cy="63.9" r="1.2" fill="#D9F4FF" opacity="0.67"/>
+  <circle cx="875.4" cy="38.4" r="1.4" fill="#D9F4FF" opacity="0.29"/>
+  <circle cx="781.6" cy="93.0" r="1.7" fill="#D9F4FF" opacity="0.29"/>
+  <circle cx="773.7" cy="25.2" r="1.3" fill="#D9F4FF" opacity="0.67"/>
+  <circle cx="826.1" cy="113.2" r="1.8" fill="#D9F4FF" opacity="0.61"/>
+  <circle cx="855.8" cy="30.2" r="1.3" fill="#D9F4FF" opacity="0.75"/>
+  <circle cx="776.6" cy="100.6" r="1.0" fill="#D9F4FF" opacity="0.68"/>
+  <circle cx="774.9" cy="41.0" r="1.6" fill="#D9F4FF" opacity="0.45"/>
+
+  <!-- Far cavern inner chamber walls (organic Bezier arches) -->
+  <path d="M 0 0 L 665 0 Q 685 78 628 158 Q 545 230 482 325 Q 418 430 442 615 L 0 680 Z" fill="url(#farRock)"/>
+  <path d="M 1600 0 L 935 0 Q 915 78 972 158 Q 1055 230 1118 325 Q 1182 430 1158 615 L 1600 680 Z" fill="url(#farRock)"/>
+
+  <!-- Subtle glowing rim light along inner cave arch edges -->
+  <path d="M 665 0 Q 685 78 628 158 Q 545 230 482 325 Q 418 430 442 615"
+        fill="none" stroke="#7CE8FF" stroke-opacity="0.24" stroke-width="2.2"/>
+  <path d="M 935 0 Q 915 78 972 158 Q 1055 230 1118 325 Q 1182 430 1158 615"
+        fill="none" stroke="#7CE8FF" stroke-opacity="0.22" stroke-width="2.2"/>
+
+  <!-- Mid-ground rock walls & sculpted stalactites -->
+  <path d="M 0 0 L 430 0 Q 452 75 430 148 Q 416 116 398 118 Q 372 195 352 204 Q 332 146 314 162 Q 268 270 245 368 Q 290 500 250 745 L 0 795 Z" fill="url(#midRock)"/>
+  <path d="M 1600 0 L 1170 0 Q 1148 75 1170 148 Q 1184 116 1202 118 Q 1228 195 1248 204 Q 1268 146 1286 162 Q 1332 270 1355 368 Q 1310 500 1350 745 L 1600 795 Z" fill="url(#midRock)"/>
+
+  <!-- Hanging ceiling stalactites framing the central chamber -->
+  <path d="M 412 0 L 460 0 Q 448 80 440 136 Q 430 90 420 105 Q 414 55 412 0 Z" fill="#0B1624"/>
+  <path d="M 518 0 L 584 0 Q 566 68 552 154 Q 538 88 524 118 Q 518 65 518 0 Z" fill="#0E1C2D"/>
+  <path d="M 1016 0 L 1082 0 Q 1064 68 1050 158 Q 1036 88 1022 114 Q 1016 65 1016 0 Z" fill="#0E1C2D"/>
+  <path d="M 1132 0 L 1182 0 Q 1168 78 1160 132 Q 1148 84 1138 102 Q 1134 55 1132 0 Z" fill="#0B1624"/>
+
+  <!-- Warm amber & cool cyan bounce rim highlights on stalactites -->
+  <path d="M 552 154 Q 560 112 568 78" fill="none" stroke="#F5B841" stroke-opacity="0.34" stroke-width="1.6"/>
+  <path d="M 1050 158 Q 1042 112 1034 78" fill="none" stroke="#7CE8FF" stroke-opacity="0.30" stroke-width="1.6"/>
+  <path d="M 440 136 Q 445 96 450 62" fill="none" stroke="#7CE8FF" stroke-opacity="0.22" stroke-width="1.4"/>
+  <path d="M 1160 132 Q 1154 96 1148 62" fill="none" stroke="#F5B841" stroke-opacity="0.22" stroke-width="1.4"/>
+
+  <!-- 4. Ambient warm amber & glacial cyan light pools radiating from the center radio -->
+  <ellipse cx="800" cy="492" rx="560" ry="340" fill="url(#amberHalo)"/>
+  <ellipse cx="855" cy="422" rx="460" ry="280" fill="url(#cyanHalo)"/>
+
+  <!-- 5. Translucent RF radio wave arcs emanating from the antenna tip -->
+
+  <path d="M 995.0 129.4 A 58 58 0 0 1 1096.4 143.7" fill="none" stroke="#7CE8FF" stroke-opacity="0.36" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M 1097.7 179.5 A 58 58 0 0 1 1079.2 208.0" fill="none" stroke="#7CE8FF" stroke-opacity="0.23" stroke-width="2.7" stroke-linecap="round"/>
+  <path d="M 951.3 97.7 A 112 112 0 0 1 1147.2 125.2" fill="none" stroke="#7CE8FF" stroke-opacity="0.30" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M 1149.6 194.4 A 112 112 0 0 1 1113.9 249.3" fill="none" stroke="#7CE8FF" stroke-opacity="0.20" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M 901.2 61.2 A 174 174 0 0 1 1205.4 104.0" fill="none" stroke="#7CE8FF" stroke-opacity="0.24" stroke-width="2.0" stroke-linecap="round"/>
+  <path d="M 1209.2 211.5 A 174 174 0 0 1 1153.8 296.8" fill="none" stroke="#7CE8FF" stroke-opacity="0.16" stroke-width="2.0" stroke-linecap="round"/>
+  <path d="M 846.1 21.3 A 242 242 0 0 1 1269.3 80.8" fill="none" stroke="#7CE8FF" stroke-opacity="0.18" stroke-width="1.7" stroke-linecap="round"/>
+  <path d="M 1274.5 230.2 A 242 242 0 0 1 1197.5 348.9" fill="none" stroke="#7CE8FF" stroke-opacity="0.12" stroke-width="1.7" stroke-linecap="round"/>
+  <path d="M 786.3 -22.2 A 316 316 0 0 1 1338.9 55.4" fill="none" stroke="#7CE8FF" stroke-opacity="0.12" stroke-width="1.3" stroke-linecap="round"/>
+  <path d="M 1345.7 250.6 A 316 316 0 0 1 1245.0 405.6" fill="none" stroke="#7CE8FF" stroke-opacity="0.08" stroke-width="1.3" stroke-linecap="round"/>
+
+  <!-- Cavern floor -->
+  <path d="M 0 660 Q 380 622 800 634 Q 1220 622 1600 660 L 1600 900 L 0 900 Z" fill="url(#floorGrad)"/>
+
+  <!-- Atmospheric low-lying mist behind the stone pedestal -->
+  <ellipse cx="800" cy="650" rx="500" ry="46" fill="#7CE8FF" opacity="0.09" filter="url(#blurMist)"/>
+  <ellipse cx="800" cy="672" rx="360" ry="30" fill="#F5B841" opacity="0.11" filter="url(#blurMist)"/>
+
+  <!-- Subterranean glossy water puddle reflecting amber & cyan radio glow -->
+  <ellipse cx="800" cy="766" rx="365" ry="34" fill="#0B1C2B" opacity="0.90"/>
+  <ellipse cx="765" cy="765" rx="195" ry="14" fill="#F5B841" opacity="0.20" filter="url(#glowSoft)"/>
+  <ellipse cx="875" cy="767" rx="150" ry="11" fill="#7CE8FF" opacity="0.19" filter="url(#glowSoft)"/>
+  <line x1="630" y1="762" x2="965" y2="762" stroke="#F5B841" stroke-opacity="0.24" stroke-width="1.5"/>
+  <line x1="695" y1="772" x2="990" y2="772" stroke="#7CE8FF" stroke-opacity="0.22" stroke-width="1.2"/>
+  <line x1="675" y1="781" x2="890" y2="781" stroke="#F5B841" stroke-opacity="0.15" stroke-width="1.0"/>
+
+  <!-- Central natural flat limestone altar / pedestal -->
+  <path d="M 455 706 L 498 640 L 538 622 L 1062 622 L 1102 640 L 1145 706 L 1090 732 L 955 740 L 645 740 L 510 732 Z"
+        fill="url(#pedestalGrad)"/>
+  <polygon points="538,622 1062,622 1102,640 498,640" fill="#244059" opacity="0.86"/>
+  <ellipse cx="800" cy="632" rx="255" ry="12" fill="#F5B841" opacity="0.28" filter="url(#glowSoft)"/>
+  <ellipse cx="895" cy="632" rx="150" ry="9" fill="#7CE8FF" opacity="0.24" filter="url(#glowSoft)"/>
+  <path d="M 540 640 L 580 732 M 665 640 L 650 739 M 928 640 L 946 739 M 1040 640 L 1008 732"
+        stroke="#081018" stroke-width="2.2" opacity="0.65"/>
+  <path d="M 499 640 L 1101 640" stroke="#7CE8FF" stroke-opacity="0.34" stroke-width="1.6"/>
+
+  <!-- 7. THE HERO RADIO RECEIVER (scaled 1.12x centered on pedestal!) -->
+  <g transform="translate(800, 560) scale(1.12) translate(-800, -560)">
+    <!-- Ground contact shadow -->
+    <ellipse cx="800" cy="624" rx="236" ry="12" fill="#020508" opacity="0.88"/>
+
+    <!-- Telescoping steel antenna -->
+    <line x1="964" y1="418" x2="1016" y2="206" stroke="#64748B" stroke-width="5.2" stroke-linecap="round"/>
+    <line x1="964" y1="418" x2="1016" y2="206" stroke="#CBD5E1" stroke-width="1.9" stroke-linecap="round"/>
+    <rect x="954" y="408" width="20" height="12" rx="3" fill="#334155" stroke="#64748B" stroke-width="1"/>
+    <circle cx="1016" cy="206" r="14" fill="#7CE8FF" opacity="0.28" filter="url(#glowSoft)"/>
+    <circle cx="1016" cy="206" r="4.8" fill="#E0F7FF" filter="url(#glowTight)"/>
+
+    <!-- Glowing glass vacuum tubes on top-right deck -->
+    <g id="vacuumTubes">
+      <rect x="852" y="408" width="32" height="10" rx="2" fill="#1E293B" stroke="#475569" stroke-width="1"/>
+      <path d="M 856 408 L 856 368 Q 856 352 868 352 Q 880 352 880 368 L 880 408 Z" fill="url(#tubeGlass)" stroke="#94A3B8" stroke-opacity="0.50" stroke-width="1.2"/>
+      <ellipse cx="868" cy="384" rx="8" ry="17" fill="url(#tubeFilament)" filter="url(#glowTight)"/>
+      <line x1="868" y1="364" x2="868" y2="405" stroke="#FFFBEB" stroke-width="1.8" opacity="0.88"/>
+
+      <rect x="898" y="408" width="32" height="10" rx="2" fill="#1E293B" stroke="#475569" stroke-width="1"/>
+      <path d="M 902 408 L 902 362 Q 902 346 914 346 Q 926 346 926 362 L 926 408 Z" fill="url(#tubeGlass)" stroke="#94A3B8" stroke-opacity="0.50" stroke-width="1.2"/>
+      <ellipse cx="914" cy="381" rx="8" ry="18" fill="url(#tubeFilament)" filter="url(#glowTight)"/>
+      <line x1="914" y1="358" x2="914" y2="405" stroke="#FFFBEB" stroke-width="1.8" opacity="0.88"/>
+    </g>
+
+    <!-- Rubber isolation feet -->
+    <rect x="608" y="610" width="44" height="13" rx="4" fill="#090D13"/>
+    <rect x="948" y="610" width="44" height="13" rx="4" fill="#090D13"/>
+
+    <!-- Main outer brushed-titanium chassis -->
+    <rect x="572" y="416" width="456" height="198" rx="18" fill="url(#chassisBody)" stroke="#435B73" stroke-width="2"/>
+    <line x1="590" y1="418" x2="1010" y2="418" stroke="#7CE8FF" stroke-opacity="0.48" stroke-width="1.5"/>
+    <!-- Inner recessed front faceplate -->
+    <rect x="586" y="430" width="428" height="170" rx="12" fill="url(#chassisFace)" stroke="#243547" stroke-width="1.5"/>
+
+    <!-- Left perforated speaker grille (clean separation above knobs!) -->
+    <rect x="598" y="446" width="150" height="106" rx="9" fill="#091018" stroke="#2B3E52" stroke-width="1.5"/>
+    <g clip-path="url(#grilleClip)">
+      <circle cx="673" cy="499" r="44" fill="#0F1C29" opacity="0.88"/>
+      <circle cx="673" cy="499" r="18" fill="#080F17" opacity="0.92"/>
+
+      <line x1="604" y1="454" x2="742" y2="454" stroke="#1D2D3D" stroke-width="2.1"/>
+      <line x1="604" y1="461" x2="742" y2="461" stroke="#1D2D3D" stroke-width="2.1"/>
+      <line x1="604" y1="468" x2="742" y2="468" stroke="#1D2D3D" stroke-width="2.1"/>
+      <line x1="604" y1="475" x2="742" y2="475" stroke="#1D2D3D" stroke-width="2.1"/>
+      <line x1="604" y1="482" x2="742" y2="482" stroke="#1D2D3D" stroke-width="2.1"/>
+      <line x1="604" y1="489" x2="742" y2="489" stroke="#1D2D3D" stroke-width="2.1"/>
+      <line x1="604" y1="496" x2="742" y2="496" stroke="#1D2D3D" stroke-width="2.1"/>
+      <line x1="604" y1="503" x2="742" y2="503" stroke="#1D2D3D" stroke-width="2.1"/>
+      <line x1="604" y1="510" x2="742" y2="510" stroke="#1D2D3D" stroke-width="2.1"/>
+      <line x1="604" y1="517" x2="742" y2="517" stroke="#1D2D3D" stroke-width="2.1"/>
+      <line x1="604" y1="524" x2="742" y2="524" stroke="#1D2D3D" stroke-width="2.1"/>
+      <line x1="604" y1="531" x2="742" y2="531" stroke="#1D2D3D" stroke-width="2.1"/>
+      <line x1="604" y1="538" x2="742" y2="538" stroke="#1D2D3D" stroke-width="2.1"/>
+      <line x1="604" y1="545" x2="742" y2="545" stroke="#1D2D3D" stroke-width="2.1"/>
+      <circle cx="610" cy="454" r="1.3" fill="#05090E"/>
+      <circle cx="610" cy="466" r="1.3" fill="#05090E"/>
+      <circle cx="610" cy="478" r="1.3" fill="#05090E"/>
+      <circle cx="610" cy="490" r="1.3" fill="#05090E"/>
+      <circle cx="610" cy="502" r="1.3" fill="#05090E"/>
+      <circle cx="610" cy="514" r="1.3" fill="#05090E"/>
+      <circle cx="610" cy="526" r="1.3" fill="#05090E"/>
+      <circle cx="610" cy="538" r="1.3" fill="#05090E"/>
+      <circle cx="622" cy="454" r="1.3" fill="#05090E"/>
+      <circle cx="622" cy="466" r="1.3" fill="#05090E"/>
+      <circle cx="622" cy="478" r="1.3" fill="#05090E"/>
+      <circle cx="622" cy="490" r="1.3" fill="#05090E"/>
+      <circle cx="622" cy="502" r="1.3" fill="#05090E"/>
+      <circle cx="622" cy="514" r="1.3" fill="#05090E"/>
+      <circle cx="622" cy="526" r="1.3" fill="#05090E"/>
+      <circle cx="622" cy="538" r="1.3" fill="#05090E"/>
+      <circle cx="634" cy="454" r="1.3" fill="#05090E"/>
+      <circle cx="634" cy="466" r="1.3" fill="#05090E"/>
+      <circle cx="634" cy="478" r="1.3" fill="#05090E"/>
+      <circle cx="634" cy="490" r="1.3" fill="#05090E"/>
+      <circle cx="634" cy="502" r="1.3" fill="#05090E"/>
+      <circle cx="634" cy="514" r="1.3" fill="#05090E"/>
+      <circle cx="634" cy="526" r="1.3" fill="#05090E"/>
+      <circle cx="634" cy="538" r="1.3" fill="#05090E"/>
+      <circle cx="646" cy="454" r="1.3" fill="#05090E"/>
+      <circle cx="646" cy="466" r="1.3" fill="#05090E"/>
+      <circle cx="646" cy="478" r="1.3" fill="#05090E"/>
+      <circle cx="646" cy="490" r="1.3" fill="#05090E"/>
+      <circle cx="646" cy="502" r="1.3" fill="#05090E"/>
+      <circle cx="646" cy="514" r="1.3" fill="#05090E"/>
+      <circle cx="646" cy="526" r="1.3" fill="#05090E"/>
+      <circle cx="646" cy="538" r="1.3" fill="#05090E"/>
+      <circle cx="658" cy="454" r="1.3" fill="#05090E"/>
+      <circle cx="658" cy="466" r="1.3" fill="#05090E"/>
+      <circle cx="658" cy="478" r="1.3" fill="#05090E"/>
+      <circle cx="658" cy="490" r="1.3" fill="#05090E"/>
+      <circle cx="658" cy="502" r="1.3" fill="#05090E"/>
+      <circle cx="658" cy="514" r="1.3" fill="#05090E"/>
+      <circle cx="658" cy="526" r="1.3" fill="#05090E"/>
+      <circle cx="658" cy="538" r="1.3" fill="#05090E"/>
+      <circle cx="670" cy="454" r="1.3" fill="#05090E"/>
+      <circle cx="670" cy="466" r="1.3" fill="#05090E"/>
+      <circle cx="670" cy="478" r="1.3" fill="#05090E"/>
+      <circle cx="670" cy="490" r="1.3" fill="#05090E"/>
+      <circle cx="670" cy="502" r="1.3" fill="#05090E"/>
+      <circle cx="670" cy="514" r="1.3" fill="#05090E"/>
+      <circle cx="670" cy="526" r="1.3" fill="#05090E"/>
+      <circle cx="670" cy="538" r="1.3" fill="#05090E"/>
+      <circle cx="682" cy="454" r="1.3" fill="#05090E"/>
+      <circle cx="682" cy="466" r="1.3" fill="#05090E"/>
+      <circle cx="682" cy="478" r="1.3" fill="#05090E"/>
+      <circle cx="682" cy="490" r="1.3" fill="#05090E"/>
+      <circle cx="682" cy="502" r="1.3" fill="#05090E"/>
+      <circle cx="682" cy="514" r="1.3" fill="#05090E"/>
+      <circle cx="682" cy="526" r="1.3" fill="#05090E"/>
+      <circle cx="682" cy="538" r="1.3" fill="#05090E"/>
+      <circle cx="694" cy="454" r="1.3" fill="#05090E"/>
+      <circle cx="694" cy="466" r="1.3" fill="#05090E"/>
+      <circle cx="694" cy="478" r="1.3" fill="#05090E"/>
+      <circle cx="694" cy="490" r="1.3" fill="#05090E"/>
+      <circle cx="694" cy="502" r="1.3" fill="#05090E"/>
+      <circle cx="694" cy="514" r="1.3" fill="#05090E"/>
+      <circle cx="694" cy="526" r="1.3" fill="#05090E"/>
+      <circle cx="694" cy="538" r="1.3" fill="#05090E"/>
+      <circle cx="706" cy="454" r="1.3" fill="#05090E"/>
+      <circle cx="706" cy="466" r="1.3" fill="#05090E"/>
+      <circle cx="706" cy="478" r="1.3" fill="#05090E"/>
+      <circle cx="706" cy="490" r="1.3" fill="#05090E"/>
+      <circle cx="706" cy="502" r="1.3" fill="#05090E"/>
+      <circle cx="706" cy="514" r="1.3" fill="#05090E"/>
+      <circle cx="706" cy="526" r="1.3" fill="#05090E"/>
+      <circle cx="706" cy="538" r="1.3" fill="#05090E"/>
+      <circle cx="718" cy="454" r="1.3" fill="#05090E"/>
+      <circle cx="718" cy="466" r="1.3" fill="#05090E"/>
+      <circle cx="718" cy="478" r="1.3" fill="#05090E"/>
+      <circle cx="718" cy="490" r="1.3" fill="#05090E"/>
+      <circle cx="718" cy="502" r="1.3" fill="#05090E"/>
+      <circle cx="718" cy="514" r="1.3" fill="#05090E"/>
+      <circle cx="718" cy="526" r="1.3" fill="#05090E"/>
+      <circle cx="718" cy="538" r="1.3" fill="#05090E"/>
+      <circle cx="730" cy="454" r="1.3" fill="#05090E"/>
+      <circle cx="730" cy="466" r="1.3" fill="#05090E"/>
+      <circle cx="730" cy="478" r="1.3" fill="#05090E"/>
+      <circle cx="730" cy="490" r="1.3" fill="#05090E"/>
+      <circle cx="730" cy="502" r="1.3" fill="#05090E"/>
+      <circle cx="730" cy="514" r="1.3" fill="#05090E"/>
+      <circle cx="730" cy="526" r="1.3" fill="#05090E"/>
+      <circle cx="730" cy="538" r="1.3" fill="#05090E"/>
+    </g>
+
+    <!-- Crisp metallic CAVE FM faceplate badge -->
+    <rect x="644" y="436" width="58" height="11" rx="3" fill="#1C2B3B" stroke="#3B536B" stroke-width="0.8"/>
+    <text x="673" y="444.2" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
+          font-size="7.2" font-weight="700" letter-spacing="1.6" fill="#7CE8FF">CAVE FM</text>
+
+    <!-- Recessed control strip beneath speaker grille (knobs + LEDs) -->
+    <rect x="598" y="560" width="150" height="30" rx="7" fill="#0B121B" stroke="#1E2E3F" stroke-width="1"/>
+    <circle cx="622" cy="575" r="11.5" fill="url(#knobMetal)" stroke="#475D73" stroke-width="1.2"/>
+    <circle cx="622" cy="575" r="8" fill="#131C26" stroke="#2D3E50" stroke-width="0.9"/>
+    <line x1="622" y1="575" x2="628" y2="569" stroke="#F5B841" stroke-width="1.9" stroke-linecap="round"/>
+
+    <circle cx="656" cy="575" r="11.5" fill="url(#knobMetal)" stroke="#475D73" stroke-width="1.2"/>
+    <circle cx="656" cy="575" r="8" fill="#131C26" stroke="#2D3E50" stroke-width="0.9"/>
+    <line x1="656" y1="575" x2="656" y2="567" stroke="#7CE8FF" stroke-width="1.9" stroke-linecap="round"/>
+
+    <circle cx="694" cy="575" r="3.2" fill="#38D39F" filter="url(#glowTight)"/>
+    <circle cx="711" cy="575" r="3.2" fill="#F5B841" opacity="0.9"/>
+    <circle cx="728" cy="575" r="3.2" fill="#7CE8FF" opacity="0.85"/>
+
+    <!-- Right-top: Glowing Warm Amber Analog FM Frequency Dial -->
+    <rect x="768" y="446" width="234" height="56" rx="8" fill="url(#amberDial)" stroke="#D99B38" stroke-opacity="0.78" stroke-width="1.4"/>
+    <rect x="772" y="450" width="226" height="48" rx="6" fill="#F5B841" opacity="0.18"/>
+
+    <line x1="782.0" y1="469" x2="782.0" y2="488" stroke="#FFE9B3" stroke-opacity="0.94" stroke-width="1.4"/>
+    <line x1="786.9" y1="476" x2="786.9" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="791.8" y1="476" x2="791.8" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="796.7" y1="476" x2="796.7" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="801.6" y1="476" x2="801.6" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="806.5" y1="476" x2="806.5" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="811.4" y1="469" x2="811.4" y2="488" stroke="#FFE9B3" stroke-opacity="0.94" stroke-width="1.4"/>
+    <line x1="816.3" y1="476" x2="816.3" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="821.2" y1="476" x2="821.2" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="826.1" y1="476" x2="826.1" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="831.0" y1="476" x2="831.0" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="835.9" y1="476" x2="835.9" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="840.8" y1="469" x2="840.8" y2="488" stroke="#FFE9B3" stroke-opacity="0.94" stroke-width="1.4"/>
+    <line x1="845.7" y1="476" x2="845.7" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="850.6" y1="476" x2="850.6" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="855.5" y1="476" x2="855.5" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="860.4" y1="476" x2="860.4" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="865.3" y1="476" x2="865.3" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="870.2" y1="469" x2="870.2" y2="488" stroke="#FFE9B3" stroke-opacity="0.94" stroke-width="1.4"/>
+    <line x1="875.1" y1="476" x2="875.1" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="880.0" y1="476" x2="880.0" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="884.9" y1="476" x2="884.9" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="889.8" y1="476" x2="889.8" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="894.7" y1="476" x2="894.7" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="899.6" y1="469" x2="899.6" y2="488" stroke="#FFE9B3" stroke-opacity="0.94" stroke-width="1.4"/>
+    <line x1="904.5" y1="476" x2="904.5" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="909.4" y1="476" x2="909.4" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="914.3" y1="476" x2="914.3" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="919.2" y1="476" x2="919.2" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="924.1" y1="476" x2="924.1" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="929.0" y1="469" x2="929.0" y2="488" stroke="#FFE9B3" stroke-opacity="0.94" stroke-width="1.4"/>
+    <line x1="933.9" y1="476" x2="933.9" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="938.8" y1="476" x2="938.8" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="943.7" y1="476" x2="943.7" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="948.6" y1="476" x2="948.6" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="953.5" y1="476" x2="953.5" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="958.4" y1="469" x2="958.4" y2="488" stroke="#FFE9B3" stroke-opacity="0.94" stroke-width="1.4"/>
+    <line x1="963.3" y1="476" x2="963.3" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="968.2" y1="476" x2="968.2" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="973.1" y1="476" x2="973.1" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="978.0" y1="476" x2="978.0" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="982.9" y1="476" x2="982.9" y2="488" stroke="#FFE9B3" stroke-opacity="0.56" stroke-width="0.9"/>
+    <line x1="987.8" y1="469" x2="987.8" y2="488" stroke="#FFE9B3" stroke-opacity="0.94" stroke-width="1.4"/>
+    <text x="784" y="464" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.2" font-weight="600" fill="#FBD38D">88</text>
+    <text x="823" y="464" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.2" font-weight="600" fill="#FBD38D">94</text>
+    <text x="863" y="464" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.2" font-weight="600" fill="#FBD38D">100</text>
+    <text x="928" y="464" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.8" font-weight="800" fill="#FFF8E1">108.8</text>
+    <text x="978" y="464" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.2" font-weight="600" fill="#FBD38D">112</text>
+
+    <line x1="928" y1="448" x2="928" y2="500" stroke="#FF4769" stroke-width="4.5" opacity="0.48" filter="url(#glowTight)"/>
+    <line x1="928" y1="448" x2="928" y2="500" stroke="#FF7A93" stroke-width="1.9"/>
+
+    <!-- Right-bottom: Glacial Cyan OLED Oscilloscope & Status Window -->
+    <rect x="768" y="514" width="234" height="72" rx="8" fill="url(#oledScreen)" stroke="#294861" stroke-width="1.4"/>
+    <g clip-path="url(#oledClip)">
+      <line x1="768" y1="550" x2="1002" y2="550" stroke="#7CE8FF" stroke-opacity="0.14" stroke-width="1"/>
+      <line x1="826" y1="514" x2="826" y2="586" stroke="#7CE8FF" stroke-opacity="0.10" stroke-width="1"/>
+      <line x1="885" y1="514" x2="885" y2="586" stroke="#7CE8FF" stroke-opacity="0.10" stroke-width="1"/>
+      <line x1="944" y1="514" x2="944" y2="586" stroke="#7CE8FF" stroke-opacity="0.10" stroke-width="1"/>
+
+      <path d="M 776.0,552.0 L 778.3,551.7 L 780.6,551.3 L 782.9,551.1 L 785.2,551.2 L 787.5,551.3 L 789.8,550.9 L 792.1,549.7 L 794.4,548.2 L 796.7,547.2 L 798.9,547.2 L 801.2,548.4 L 803.5,550.2 L 805.8,552.2 L 808.1,554.2 L 810.4,556.7 L 812.7,560.0 L 815.0,563.6 L 817.3,565.9 L 819.6,565.6 L 821.9,562.1 L 824.2,556.9 L 826.5,552.3 L 828.8,550.2 L 831.1,550.9 L 833.4,552.7 L 835.7,553.2 L 838.0,551.1 L 840.3,546.8 L 842.5,542.2 L 844.8,538.9 L 847.1,537.3 L 849.4,536.3 L 851.7,535.0 L 854.0,534.1 L 856.3,535.3 L 858.6,540.5 L 860.9,550.0 L 863.2,561.2 L 865.5,570.1 L 867.8,573.6 L 870.1,571.6 L 872.4,566.7 L 874.7,562.4 L 877.0,561.1 L 879.3,562.2 L 881.6,563.5 L 883.9,563.0 L 886.1,560.4 L 888.4,557.0 L 890.7,554.4 L 893.0,552.6 L 895.3,550.1 L 897.6,545.1 L 899.9,537.2 L 902.2,529.0 L 904.5,524.0 L 906.8,525.1 L 909.1,532.0 L 911.4,541.7 L 913.7,550.5 L 916.0,555.7 L 918.3,557.5 L 920.6,557.7 L 922.9,558.5 L 925.2,560.2 L 927.5,561.9 L 929.7,562.3 L 932.0,561.2 L 934.3,559.8 L 936.6,559.7 L 938.9,561.3 L 941.2,563.2 L 943.5,563.4 L 945.8,560.3 L 948.1,554.4 L 950.4,547.7 L 952.7,542.6 L 955.0,540.5 L 957.3,541.2 L 959.6,543.2 L 961.9,545.2 L 964.2,546.7 L 966.5,547.9 L 968.8,549.3 L 971.1,551.0 L 973.3,552.3 L 975.6,553.0 L 977.9,552.9 L 980.2,552.4 L 982.5,552.2 L 984.8,552.4 L 987.1,552.8 L 989.4,552.9 L 991.7,552.5 L 994.0,552.0" fill="none" stroke="#7CE8FF" stroke-opacity="0.40" stroke-width="5.5" filter="url(#glowTight)"/>
+      <path d="M 776.0,552.0 L 778.3,551.7 L 780.6,551.3 L 782.9,551.1 L 785.2,551.2 L 787.5,551.3 L 789.8,550.9 L 792.1,549.7 L 794.4,548.2 L 796.7,547.2 L 798.9,547.2 L 801.2,548.4 L 803.5,550.2 L 805.8,552.2 L 808.1,554.2 L 810.4,556.7 L 812.7,560.0 L 815.0,563.6 L 817.3,565.9 L 819.6,565.6 L 821.9,562.1 L 824.2,556.9 L 826.5,552.3 L 828.8,550.2 L 831.1,550.9 L 833.4,552.7 L 835.7,553.2 L 838.0,551.1 L 840.3,546.8 L 842.5,542.2 L 844.8,538.9 L 847.1,537.3 L 849.4,536.3 L 851.7,535.0 L 854.0,534.1 L 856.3,535.3 L 858.6,540.5 L 860.9,550.0 L 863.2,561.2 L 865.5,570.1 L 867.8,573.6 L 870.1,571.6 L 872.4,566.7 L 874.7,562.4 L 877.0,561.1 L 879.3,562.2 L 881.6,563.5 L 883.9,563.0 L 886.1,560.4 L 888.4,557.0 L 890.7,554.4 L 893.0,552.6 L 895.3,550.1 L 897.6,545.1 L 899.9,537.2 L 902.2,529.0 L 904.5,524.0 L 906.8,525.1 L 909.1,532.0 L 911.4,541.7 L 913.7,550.5 L 916.0,555.7 L 918.3,557.5 L 920.6,557.7 L 922.9,558.5 L 925.2,560.2 L 927.5,561.9 L 929.7,562.3 L 932.0,561.2 L 934.3,559.8 L 936.6,559.7 L 938.9,561.3 L 941.2,563.2 L 943.5,563.4 L 945.8,560.3 L 948.1,554.4 L 950.4,547.7 L 952.7,542.6 L 955.0,540.5 L 957.3,541.2 L 959.6,543.2 L 961.9,545.2 L 964.2,546.7 L 966.5,547.9 L 968.8,549.3 L 971.1,551.0 L 973.3,552.3 L 975.6,553.0 L 977.9,552.9 L 980.2,552.4 L 982.5,552.2 L 984.8,552.4 L 987.1,552.8 L 989.4,552.9 L 991.7,552.5 L 994.0,552.0" fill="none" stroke="#C4F5FF" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+
+      <circle cx="783" cy="527" r="7" fill="url(#crimsonLed)"/>
+      <circle cx="783" cy="527" r="3" fill="#FF6B86"/>
+      <text x="793" y="530.5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
+            font-size="8.5" font-weight="700" letter-spacing="1.2" fill="#FF8DA1">ON AIR</text>
+      <text x="992" y="530.5" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
+            font-size="8.2" font-weight="600" fill="#7CE8FF" opacity="0.86">108.8 MHz</text>
+      <text x="992" y="579" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
+            font-size="7.5" letter-spacing="0.9" fill="#38D39F" opacity="0.88">LOCAL DSP · −1.5 dBFS</text>
+    </g>
+  </g>
+
+  <!-- 8. Foreground framing cave silhouettes -->
+  <path d="M 0 0 L 218 0 Q 190 95 148 215 Q 168 355 124 515 Q 195 685 330 835 L 430 900 L 0 900 Z" fill="url(#frontRock)"/>
+  <path d="M 1600 0 L 1382 0 Q 1410 95 1452 215 Q 1432 355 1476 515 Q 1405 685 1270 835 L 1170 900 L 1600 900 Z" fill="url(#frontRock)"/>
+
+  <!-- Foreground subtle warm/cool rim reflections -->
+  <path d="M 162 355 Q 142 435 124 515 Q 158 595 215 700" fill="none" stroke="#F5B841" stroke-opacity="0.18" stroke-width="2"/>
+  <path d="M 1438 355 Q 1458 435 1476 515 Q 1442 595 1385 700" fill="none" stroke="#7CE8FF" stroke-opacity="0.18" stroke-width="2"/>
+
+  <!-- Foreground stalagmites flanking the stone pedestal -->
+  <path d="M 275 900 Q 305 780 326 705 Q 340 735 352 748 Q 362 710 374 676 Q 396 735 415 785 L 452 900 Z" fill="#060B11"/>
+  <path d="M 1325 900 Q 1295 780 1274 712 Q 1260 742 1248 756 Q 1236 714 1222 682 Q 1200 742 1185 790 L 1148 900 Z" fill="#060B11"/>
+  <path d="M 374 676 Q 394 728 410 774" fill="none" stroke="#F5B841" stroke-opacity="0.24" stroke-width="1.5"/>
+  <path d="M 1222 682 Q 1202 732 1188 776" fill="none" stroke="#7CE8FF" stroke-opacity="0.24" stroke-width="1.5"/>
+
+  <circle cx="1017.4" cy="504.8" r="1.8" fill="#7CE8FF" opacity="0.61"/>
+  <circle cx="1135.4" cy="652.8" r="1.3" fill="#F5B841" opacity="0.22"/>
+  <circle cx="449.2" cy="284.0" r="2.5" fill="#F5B841" opacity="0.24"/>
+  <circle cx="572.7" cy="461.7" r="1.5" fill="#7CE8FF" opacity="0.49"/>
+  <circle cx="1240.9" cy="729.8" r="1.3" fill="#7CE8FF" opacity="0.34"/>
+  <circle cx="753.3" cy="505.6" r="1.9" fill="#F5B841" opacity="0.53"/>
+  <circle cx="548.5" cy="673.9" r="1.2" fill="#7CE8FF" opacity="0.48"/>
+  <circle cx="582.5" cy="150.0" r="1.3" fill="#F5B841" opacity="0.61"/>
+  <circle cx="733.0" cy="244.4" r="1.6" fill="#7CE8FF" opacity="0.21"/>
+  <circle cx="1281.9" cy="551.3" r="2.0" fill="#7CE8FF" opacity="0.48"/>
+  <circle cx="845.8" cy="415.3" r="2.5" fill="#F5B841" opacity="0.25"/>
+  <circle cx="1276.6" cy="651.1" r="2.0" fill="#F5B841" opacity="0.47"/>
+  <circle cx="384.3" cy="690.0" r="1.8" fill="#7CE8FF" opacity="0.44"/>
+  <circle cx="1263.1" cy="670.7" r="1.3" fill="#7CE8FF" opacity="0.37"/>
+  <circle cx="715.3" cy="223.1" r="2.3" fill="#F5B841" opacity="0.24"/>
+  <circle cx="607.1" cy="638.7" r="1.8" fill="#7CE8FF" opacity="0.35"/>
+  <circle cx="1027.3" cy="622.8" r="2.6" fill="#7CE8FF" opacity="0.56"/>
+  <circle cx="1005.3" cy="538.0" r="2.4" fill="#F5B841" opacity="0.38"/>
+  <circle cx="776.1" cy="157.6" r="2.2" fill="#7CE8FF" opacity="0.32"/>
+  <circle cx="1300.7" cy="504.3" r="1.2" fill="#F5B841" opacity="0.36"/>
+  <circle cx="811.5" cy="625.1" r="1.4" fill="#F5B841" opacity="0.57"/>
+  <circle cx="917.7" cy="740.5" r="2.0" fill="#7CE8FF" opacity="0.35"/>
+  <circle cx="384.3" cy="633.4" r="1.2" fill="#7CE8FF" opacity="0.38"/>
+  <circle cx="698.1" cy="207.6" r="2.4" fill="#7CE8FF" opacity="0.54"/>
+  <circle cx="984.5" cy="590.7" r="2.4" fill="#F5B841" opacity="0.58"/>
+  <circle cx="860.9" cy="687.2" r="1.9" fill="#F5B841" opacity="0.52"/>
+  <circle cx="405.5" cy="219.4" r="1.3" fill="#7CE8FF" opacity="0.34"/>
+  <circle cx="1079.8" cy="676.7" r="1.2" fill="#7CE8FF" opacity="0.40"/>
+  <circle cx="942.2" cy="523.3" r="2.0" fill="#F5B841" opacity="0.52"/>
+  <circle cx="923.5" cy="553.0" r="2.4" fill="#F5B841" opacity="0.48"/>
+  <circle cx="847.9" cy="490.4" r="2.6" fill="#7CE8FF" opacity="0.24"/>
+  <circle cx="458.6" cy="533.2" r="1.8" fill="#7CE8FF" opacity="0.31"/>
+  <circle cx="845.0" cy="342.1" r="2.2" fill="#7CE8FF" opacity="0.42"/>
+  <circle cx="756.0" cy="406.7" r="2.6" fill="#F5B841" opacity="0.54"/>
+  <circle cx="673.5" cy="719.2" r="2.3" fill="#F5B841" opacity="0.60"/>
+  <circle cx="612.3" cy="609.8" r="2.1" fill="#7CE8FF" opacity="0.45"/>
+  <circle cx="1184.1" cy="378.3" r="2.4" fill="#7CE8FF" opacity="0.42"/>
+  <circle cx="1318.8" cy="563.9" r="1.9" fill="#7CE8FF" opacity="0.33"/>
+  <circle cx="789.5" cy="535.9" r="2.5" fill="#F5B841" opacity="0.43"/>
+  <circle cx="1087.9" cy="651.0" r="1.6" fill="#F5B841" opacity="0.36"/>
+  <circle cx="957.4" cy="528.1" r="2.1" fill="#F5B841" opacity="0.21"/>
+  <circle cx="363.3" cy="166.3" r="2.7" fill="#7CE8FF" opacity="0.52"/>
+
+  <rect x="0" y="792" width="1600" height="108" fill="url(#floorGrad)" opacity="0.78"/>
+  <text x="800" y="844" text-anchor="middle"
+        font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+        font-size="40" font-weight="800" letter-spacing="12" fill="#F1F7FC">CAVE FM</text>
+  <text x="800" y="874" text-anchor="middle"
+        font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
+        font-size="14.5" font-weight="600" letter-spacing="5.5" fill="#7CE8FF" opacity="0.94">108.8 UNDERGROUND  ·  AUTONOMOUS LOCAL AI RADIO</text>
+  </g>
+</svg>

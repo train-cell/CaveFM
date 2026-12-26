@@ -1,15 +1,21 @@
 <div align="center">
 
+![CaveFM — 108.8 Underground](docs/art/cavefm-hero.png)
+
 # 📻 CaveFM — 108.8 Underground
 
 **Autonomous Local AI Radio Console — Native Android App**
-*Kotlin · Jetpack Compose Material 3 · Pure-Kotlin Broadcast DSP · Pluggable Music & AI Sources*
+
+*Kotlin · Jetpack Compose Material 3 · Pure-Kotlin Broadcast DSP · Offline-First & Privacy-by-Default*
 
 [![CI](https://github.com/train-cell/CaveFM/actions/workflows/ci.yml/badge.svg)](https://github.com/train-cell/CaveFM/actions/workflows/ci.yml)
 [![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.2-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
+[![Tests](https://img.shields.io/badge/Tests-291%20passing%20(67%20suites)-38D39F)](docs/CaveFM-42-Status.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+*Vector source artwork: [docs/art/cavefm-hero.svg](docs/art/cavefm-hero.svg) · Full 42-ID Audit & Feature Matrix: [docs/CaveFM-42-Status.md](docs/CaveFM-42-Status.md)*
 
 </div>
 
@@ -19,56 +25,70 @@
 
 ---
 
-## 🎯 Requirements Matrix (Start Offline in 60 Seconds)
+## 🎯 Start Offline in 60 Seconds
 
 | Mode | Account Needed | Internet Needed | What Works Out of the Box |
 |---|---|---|---|
-| **1. 60-Second Instant Demo** | None | None | Offline procedural synth loop + 3 original station signatures + full On Air / Kiosk transition preview. |
-| **2. Local Offline Broadcast** | None | None (Airplane Mode) | Local SAF audio folder (`MP3`/`FLAC`/`OGG`/`WAV`) + pre-rendered offline clips + local Room telemetry & Hall of Fame. |
+| **1. 60-Second Instant Demo** | None | None | Offline procedural synth loop + 3 original station signatures + live countdown & full On Air / Kiosk preview. |
+| **2. Local Offline Broadcast** | None | None (Airplane Mode) | Local SAF audio folder (`MP3`/`FLAC`/`OGG`/`WAV`), Play Next queue, Smart Shuffle, Lock-Screen `MediaSession`, pre-rendered clips, local Room telemetry & Hall of Fame. |
 | **3. Local LAN AI (Opt-In)** | None | LAN Wi-Fi only | OpenAI-compatible `/v1/chat/completions` & `/v1/audio/speech` on your home server, optional cloud failover. |
 | **4. Cloud BYOK + Spotify** | Google AI Studio + Spotify Premium | Internet | Live Gemini/Gemma scripts & Native Audio TTS + Spotify PKCE (`S256`) Playlists, Liked Songs & Dedications. |
 
 ---
 
-## 🎙️ Live sketches and music controls
+## 🖼️ Interface Gallery
 
-Start the station, select **Vex** on the On Air console and tap **Skit** or **Stinger**. The default Vex still uses Puck and the existing delivery notes and effects. The active DJ writes a new take through the configured AI provider. A skit pairs a rotating premise with an optional prop. Short station drops get a 14-word limit. A repeated opening gets one rewrite. New default skit spacing is six tracks. Presets and explicit cadence settings can change this.
+| Live On Air (Listener Mode) | 60s Offline Demo (Producer Deck) | Tablet Living Room Kiosk (3 m Skin 04) |
+| :---: | :---: | :---: |
+| <img src="docs/evidence/after/live.png" width="240" alt="Live On Air" /> | <img src="docs/evidence/after/demoDeck.png" width="240" alt="Offline Demo Deck" /> | <img src="docs/evidence/after/tablet_kiosk_living_room.png" width="240" alt="Living Room Kiosk" /> |
 
-**System → Tuning → Freestyle** switches between live generation first and saved clips first. Live generation can consume additional model and speech quota. If generation fails, CaveFM tries a matching stored clip, then the offline library. Generate the assets in Studio before going offline. The 60-second demo stays prerecorded.
+| Studio & Shift Schedule | Lists, Local SAF Library & History | Compact 320 dp (English Locale) |
+| :---: | :---: | :---: |
+| <img src="docs/evidence/after/Studio.png" width="240" alt="Studio Schedule" /> | <img src="docs/evidence/after/Playlists.png" width="240" alt="Lists and Local Library" /> | <img src="docs/evidence/after/compact_320_en.png" width="240" alt="Compact English On Air" /> |
 
-**On Air**, **Classic** and the **Kiosk** controls support previous, play/pause, next, shuffle and repeat for Spotify and local folders. Local repeat switches between one track and the folder. Spotify reflects the active player's modes. Skip Break ends the DJ segment separately. MediaSession monitoring, ICY streams and the demo have no track controls.
+---
 
 ## ✨ Key Capabilities
 
-- **Try Before Configuring (`OnboardingWizard` + `DemoMusicSource`):** Launch the **60s Offline Demo** directly from first run or On Air with zero keys, zero accounts, and zero network traffic.
-- **Pluggable Music Sources with Metadata Privacy Gate:** Choose between **Local SAF Folder**, **MediaSession** (opt-in `<50ms` track sensing for YouTube Music / Apple Music / Poweramp / Tidal), **Spotify PKCE**, **ICY Web Streams**, or **Demo**. Disable *"Share track metadata with AI"* to guarantee local track titles never enter external prompts.
-- **Hardened Look-Ahead Broadcast Engine:** `breakId`-fenced render & playback separation, transactional Room commit + shoutout consume ONLY after confirmed playback success, Bluetooth output-loss voice freeze (`ACTION_AUDIO_BECOMING_NOISY`), and `LivePlaybackPriorityGate` so auditions never talk over live voice.
-- **Pure-Kotlin Broadcast DSP v2:** Zero-allocation in-place EQ/compressor/limiter (`-1.5 dBFS` ceiling), dynamic `5.5–8 kHz` de-esser, `48 kHz` stereo upmix with `12 ms` Haas night ambience, 3 procedural musical talkover beds, per-DJ shift signatures, and true split-channel `CALLER_BIT` telephone filtering.
-- **DJ Memory & Studio Producer Tools:** 24-hour Shift Map with gap/overlap detection, deterministic **Next-Hour Rehearsal Simulator** (0 API calls), A/B audition with dry-PCM reuse, 3-tier DJ memory + motif cooldown + TTS-only pronunciation dictionary, 30-min voice-seconds budget, 5 atomic **Mood Presets** with Undo, Sleep Timer / Quiet Hours / 08:30 Morning Drop, and 4 community `station-packs/` (Athens, London, NYC, Berlin).
-- **Home-Lab Observability & Opt-In Bridges (ALL OFF by Default):**
-  - 3-Tab **System Cockpit** (`Health` · `Vault` · `Tuning`), gap-aware 24h/7d sparklines, Liveness vs Readiness matrix, interactive **Station Doctor**, overnight shift report, and local Weekly Wrapped.
-  - **Opt-In LAN Prometheus (`:10880`)** with Bearer auth + ready-to-import `deploy/grafana/cavefm-dashboard.json`.
-  - **Opt-In Outbound 5m Webhook** (no inbound ports required).
-  - **Opt-In LAN Couch Remote (`:10881`)** with revocable QR pairing tokens, payload/rate limits & consent-gated 5–10s Voice Call-Ins.
-  - **Opt-In Local Automation Intents** (`com.cavefm.ACTION_*`), Quick Settings Tile & Home-Screen Widget.
+### Listener Experience & Living-Room Controls
+- **Listener & Producer Modes:** Opens in a clean **Listener** console by default with a 1-tap toggle to the full **Producer** deck, 1-tap Shoutouts, honest **Prev · Now · Next** strip (separating known next tracks from armed DJ break estimates), and up to 3 customizable quick shortcuts per view.
+- **4 AMOLED Kiosk Skins + Private Screen:** Swipe or tap between *Studio Monitor*, *Pirate FM Analog Dial*, *Pure Vinyl*, and the high-contrast **04 · Living Room** distance skin (`● ON AIR`, 44 sp title, output line). Enable **Private Screen** to strip personal dedications and transcripts from both visuals and TalkBack while keeping approved audio audible.
+- **Whole-Track Music-Only Mode & Favorite Sources:** Mute DJ voice for **1, 3, or 5 full tracks** (starting from the next full track when toggled mid-song) and switch between saved **Favorite Sources** right from On Air with pre-switch safety checks and 1-tap Undo.
+- **Bilingual Greek & English UI (`EL` / `EN`):** Complete localization across Wizard, On Air, Classic View, Kiosk, Lists, Studio, Logs, and System Vault — independent of the DJ's spoken broadcast language.
 
-To disable any opt-in integration, toggle its chip OFF in **System → Tuning → Home-Lab Opt-In Integrations**; LAN sockets close immediately and tokens can be revoked/cleared in **System → Vault**.
+### Music Sources & Local Playback
+- **Local SAF Folder Library (Zero Spotify Required):** Always accessible in **Lists**, with search, **Play Next** queue, optional **Smart Shuffle** (artist & repeat cooldown), direct On Air folder recovery if SAF access is revoked, and **`LOCAL_FOLDER`-only Lock-Screen `MediaSession`** with `VISIBILITY_PRIVATE` title hiding.
+- **Optional Local Listening History:** Strictly **OFF by default**; when enabled, keeps 1/7/30 days locally in Room SQLite with search, stars, delete/clear, and local track replay.
+- **Pluggable External Sources:** Spotify PKCE (`S256`), opt-in `MediaSession` track sensing (self-excluding `com.cavefm`), ICY Web Streams with monotonic active-time DJ cadence and optional 15 s **Local Folder Fallback**, plus the zero-network **60s Demo**.
+
+### Studio Programming, Broadcast DSP v2 & AI Engine
+- **Weekly Shows, Radio Columns & Listener Feedback:** Schedule named **Weekly Shows** (overnight wrap, minute-exact conflict checks, DST-safe occurrence keys, allowed-source filters), configure deterministic **Radio Columns** synced with the zero-call **Next-Hour Rehearsal Simulator**, and tap quick On Air reactions (*Liked / Shorter / Less Often*) to get explicit tuning suggestions with Undo.
+- **Time-Windowed & Guest LAN Dedications:** Schedule dedications with `Today/Tomorrow` + `From/To HH:mm` windows and optional target tracks, or let guests on your private Wi-Fi submit text-only dedications via an independent revocable **Guest Token** (HTTP `403` on operator commands & `/api/voice`) with Studio moderation, editing, and separate AI consent.
+- **Live Freestyle Sketches & Pure-Kotlin Broadcast DSP v2:** Zero-allocation in-place EQ/compressor/limiter (**unconditional `<= -1.5 dBFS` ceiling**), `5.5–8 kHz` dynamic de-esser, `48 kHz` stereo upmix with `12 ms` Haas night ambience, 3 procedural talkover beds, per-DJ shift signatures, split-channel `CALLER_BIT` telephone FX, and **per-output voice & music-ducking profiles** (`headphones` / `speaker` / `bluetooth`) with spoken preview.
+- **Hardened Look-Ahead Broadcast Engine:** `breakId`-fenced render & playback separation, loading-state transition tracker (`A → B/loading → B/playing`), transactional Room commit + shoutout consume ONLY after confirmed playback, Bluetooth output-loss freeze that never overrides user pause, and `LivePlaybackPriorityGate`.
+
+### Privacy, Strict Offline Mode & Home-Lab Observability
+- **Privacy by Default & Strict Offline Mode:** Fresh installs default `allowSourceMetadataToAi = false` (`MetadataPrivacyGate` with mid-flight revocation cancellation). Turning on **Strict Offline Mode** (`offlineStrict`) persists across restarts, immediately halts active ICY/LAN/pre-gen activity, and blocks all external AI, Spotify, ICY, RSS, weather/geocoding, Coil covers, webhooks, and LAN servers — paired with a zero-call **Offline Readiness Rehearsal** check.
+- **Zero-Call Production Cost Preview:** Both the Onboarding Starter Pack and Studio Asset Factory open a unified **0-call preview** showing ready vs new clips, real `SynthesisBudget` balance, protected night reserve, packet caps (`5 / 12 / All`), and optional per-unit cost estimation.
+- **"Why Didn't the DJ Speak?" Timeline & Symbolic Replay:** Inspect every skipped, suppressed, or failed break decision (including pre-`breakId` blocks like Quiet, `output_lost`, `voice_budget`, `queue_changed`, `telemetry_gap`) from On Air, Health, or Logs, export a redacted report, or run zero-PII deterministic **Symbolic Replay** (`SymbolicIncidentReplayer`).
+- **Opt-In Home-Lab Bridges (ALL OFF by Default):** 3-Tab **System Cockpit** (`Health` · `Vault` · `Tuning`), unified `SourceReadiness`, nearest-rank `p95` latencies, separated fallback `prepared / aired / cancelled` metrics, **LAN Prometheus (`:10880`)** + bundled `deploy/grafana/cavefm-dashboard.json`, **5 m Outbound Webhook**, **LAN Couch Remote (`:10881`)** with QR pairing & idempotent requests, Automation Intents, Quick Settings Tile, and Home-Screen Widget.
 
 ---
 
 ## 🏗️ Architecture & Verification Evidence
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/adr/](docs/adr/) for module boundaries and design decisions.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/adr/](docs/adr/), and [docs/CaveFM-42-Status.md](docs/CaveFM-42-Status.md) for module boundaries, Room v3 schemas, and full requirement traceability.
 
-### Verified in Automated JVM/Robolectric Suite (`./scripts/verify_all.sh`)
-- `ktlintCheck`: 0 violations.
-- `testDebugUnitTest`: **188 automated tests** (0 failures, 0 skipped) covering DSP math & true peak/LUFS metering, MockWebServer HTTP/PKCE/LAN-AI/webhook wire tests, Room `v1 -> v2` migration from real exported schemas, break-delivery failure/cancellation scenarios (`01`–`08`), Compose semantics callback parity across screens, and 6-group JVM visual renders (`360×800`, `844×390`, `600×960`, font scales `1.0–2.0`).
-- `lintDebug`: 0 errors.
-- `assembleDebug` + minified R8 `assembleRelease` build cleanly.
-- Modular `<300 LOC` file cap and secret/endpoint/trademark hygiene scans pass.
+### Automated JVM / Robolectric Suite (`./scripts/verify_all.sh`)
+- **`ktlintCheck`**: 0 violations.
+- **`testDebugUnitTest`**: **291 automated tests across 67 test classes** (0 failures, 0 skipped) covering DSP math & true-peak/LUFS metering, all MockWebServer HTTP/PKCE/LAN-AI/webhook wire suites, Room `v1 → v2 → v3` migrations from real exported schemas (`1.json`, `2.json`, `3.json`), 24-hour virtual-clock endurance soak (`Soak24h42Test`), privacy & `offlineStrict` isolation, localhost Couch Remote & Guest token security, zero-PII `SymbolicIncidentReplayer`, Compose semantics parity, and root `CaveFmNavHost` visual renders (`320×640`, `360×800`, `390×844`, `844×390`, `600×960`, font scales `1.0–2.0`, EL & EN).
+- **`lintDebug`**: 0 errors (0 `MissingTranslation`).
+- **`assembleDebug` & minified R8 `assembleRelease`**: Both build cleanly.
+- **Modularity & Hygiene Gates**: Strictly `< 300 LOC` per `.kt` file across `app/src/` (main & test) and zero secret/endpoint/trademark leaks.
 
 ### Physical Device Observations
-- Baseline v1.0.0 completed an 8h12m screen-off soak on a reference Galaxy S22 (Android 16) with `0 crashes`, `19.8°C–23.9°C`, and `167 MB PSS`. Hardware verification of v2.0 Bluetooth routing, live 24h soak, and 3 m Kiosk legibility should be repeated on your target Android device before unattended 24/7 operation.
+- Baseline v1.0.0 completed an 8h12m screen-off soak on a reference Galaxy S22 (Android 16) with `0 crashes`, `19.8°C–23.9°C`, and `167 MB PSS`.
+- Hardware-only checks (TalkBack on Android, physical Bluetooth speaker disconnect/reconnect, 2-device private Wi-Fi Couch Remote / Guest browser test, physical lock-screen media keys, 3 m tablet Kiosk legibility, and live headphones ↔ speaker ↔ BT switching) are tracked transparently as pending hardware validation in [docs/CaveFM-42-Status.md](docs/CaveFM-42-Status.md).
 
 ---
 
@@ -80,7 +100,10 @@ Requires **JDK 17+** and **Android SDK Command-Line Tools** (`compileSdk = 35`, 
 # 1. Run full local verification gate (same script used by GitHub Actions CI)
 ./scripts/verify_all.sh
 
-# 2. Install debug APK onto a USB-connected Android device
+# 2. Build minified release APK
+./gradlew :app:assembleRelease --console=plain
+
+# 3. Install debug APK onto a USB-connected Android device
 ./deploy/install_android.sh
 ```
 
@@ -98,6 +121,11 @@ Preview changes safely with `--dry-run` and back up your device defaults first:
 
 ---
 
-## 📄 License & Contributing
+## 🤝 Contributing, Security & License
 
-MIT License — see [LICENSE](LICENSE), [CONTRIBUTING.md](CONTRIBUTING.md), [CHANGELOG.md](CHANGELOG.md), and [SECURITY.md](SECURITY.md).
+- **License:** [MIT License](LICENSE)
+- **Contributing Guide & Zero-API First-Contribution Recipes:** [CONTRIBUTING.md](CONTRIBUTING.md)
+- **Code of Conduct:** [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- **Security & Privacy Policy:** [SECURITY.md](SECURITY.md)
+- **Changelog:** [CHANGELOG.md](CHANGELOG.md)
+- **Community Station Packs:** [station-packs/](station-packs/) (`athens.json`, `london.json`, `nyc.json`, `berlin.json`)
